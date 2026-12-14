@@ -1,0 +1,102 @@
+# KEYCE LIFE — Plateforme PWA de Gestion de la Vie Associative
+
+**KEYCE Informatique & IA • KEYCE CAMPUS LIFE**  
+*Apprendre. Créer. Oser. Partager. Révéler les talents.*
+
+KEYCE LIFE est la plateforme numérique interne de **KEYCE CAMPUS LIFE**. Elle centralise le cycle de vie des clubs, les adhésions et cotisations vérifiées, les événements et rendez-vous du vendredi, le pointage QR sans données personnelles (zéro PII), la gouvernance budgétaire auditée, le répertoire partenaires et le Sponsor Corner, le média **KEYCE PRESS / KEYCE WHISPERS**, ainsi que les fonctionnalités signatures (**Club Discovery**, **Club Health Score**, **Talent Passport**, **QR Campus Pass**, **KEYCE CLUB EXPO**, **TALENT LAB**, **Impact Wall** et **Opportunity Board**).
+
+---
+
+## Déploiement en ligne
+
+- **Application Web & PWA en ligne** : `https://deboraqueen237.github.io/KEYCE-LIFE/`
+- **Dépôt GitHub** : `https://github.com/DeboraQueen237/KEYCE-LIFE`
+
+---
+
+## Architecture du projet
+
+Conforme au cahier des charges technique (Section 6 & 7) :
+
+```text
+KEYCE-LIFE/
+├── frontend/                 # Next.js 15 (App Router) + TypeScript + Tailwind CSS 4 + PWA
+│   ├── public/               # manifest.json, sw.js (cache public uniquement), icônes SVG
+│   └── src/
+│       ├── app/              # 12 routes métier (Dashboard, Clubs, Discovery, Events, Finance, Press, Partners, Expo, Talent Lab, Opportunities, Passport, Admin, Auth)
+│       ├── components/       # Design system 100 % SVG (zéro emoji), AppShell responsive, QR SVG, graphiques
+│       ├── context/          # Moteur métier persistant + RBAC 7 rôles + garde-fou hors-ligne
+│       ├── lib/              # Règles métier vérifiées, données pilotes KEYCE, tests Vitest
+│       ├── services/         # Adaptateur API Django REST (dual-mode autonome / connecté)
+│       └── types/            # Modèles TypeScript stricts
+├── backend/                  # Python + Django 5 + Django REST Framework + OpenAPI (drf-spectacular)
+│   ├── config/               # Paramètres PostgreSQL / SQLite, JWT, CORS, Swagger/Redoc
+│   └── apps/                 # 11 applications métier : accounts, students, clubs, memberships, events, attendance, finance, professionals, communications, press, audit
+├── docs/                     # Architecture technique & Guide d'utilisation et de tests
+├── infra/                    # Dockerfiles (backend & frontend) & docker-compose.yml (PostgreSQL 16)
+└── .github/workflows/        # CI (tests Django + Next.js) & déploiement continu GitHub Pages
+```
+
+---
+
+## Principes de conception et sécurité
+
+1. **Identité visuelle professionnelle sans emoji (100 % SVG) & Bilingue FR/EN** : palette officielle `#172554` (structure), `#6D28D9` (identité), `#0891B2` (action), `#D97706` (accents), mode clair/sombre contrasté WCAG, sélecteur de langue FR/EN intégral et typographie `Plus Jakarta Sans` + `Inter` + `JetBrains Mono`.
+2. **RBAC strict sur 7 rôles** : Super Administrateur, BDE / Président, Coordinatrice, Président de club, Trésorier de club, Étudiant, Professionnel / Mentor.
+3. **Ségrégation des tâches financière** : un initiateur ne peut jamais approuver sa propre dépense ; montants stockés en `DecimalField` (jamais en flottant) ; aucune suppression silencieuse (contre-passation par écriture corrective motivée).
+4. **Présences QR sans PII** : chaque QR code encode un jeton aléatoire opaque à durée limitée (15 minutes), sans nom, matricule, email ni téléphone. Anti-doublon et correction motivée auditée.
+5. **Modération préalable KEYCE WHISPERS** : tout message anonyme passe obligatoirement par la file de modération avant publication, avec procédure de retrait documentée.
+6. **PWA sécurisée** : le Service Worker met en cache uniquement les actifs publics non sensibles et verrouille toute écriture financière lorsque le navigateur est hors ligne.
+
+---
+
+## Démarrage rapide en local
+
+### 1. Frontend PWA (Next.js)
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Application disponible sur `http://localhost:3000`.
+
+### 2. Backend API (Django REST Framework)
+
+```bash
+cd backend
+python -m venv .venv
+# Windows PowerShell :
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py seed_keyce_life
+python manage.py runserver 8080
+```
+
+Documentation interactive OpenAPI / Swagger : `http://127.0.0.1:8080/api/docs/`.
+
+### 3. Stack complète avec PostgreSQL (Docker)
+
+```bash
+docker compose -f infra/docker-compose.yml up --build
+```
+
+---
+
+## Tests automatisés
+
+```bash
+# Backend Django (RBAC, cycle club, capacité/liste d'attente, QR sans PII, ségrégation finance, modération Whispers)
+cd backend
+python manage.py test -v 2
+
+# Frontend TypeScript & règles métier (Vitest)
+cd frontend
+npm run typecheck
+npm test
+npm run build
+```
+
+Consultez [docs/GUIDE_UTILISATION_ET_TESTS.md](docs/GUIDE_UTILISATION_ET_TESTS.md) pour le guide pas-à-pas complet de recette manuelle.
