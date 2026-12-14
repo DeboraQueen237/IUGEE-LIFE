@@ -1,5 +1,6 @@
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models
+from django.utils import timezone
 
 
 class UserRole(models.TextChoices):
@@ -30,6 +31,7 @@ class UserManager(BaseUserManager):
         extra_fields.setdefault("is_staff", True)
         extra_fields.setdefault("is_superuser", True)
         extra_fields.setdefault("email_verified", True)
+        extra_fields.setdefault("must_change_password", False)
         return self.create_user(email, password, **extra_fields)
 
 
@@ -40,6 +42,18 @@ class User(AbstractBaseUser, PermissionsMixin):
     role = models.CharField(
         max_length=32, choices=UserRole.choices, default=UserRole.STUDENT, db_index=True
     )
+    programme = models.CharField(max_length=140, blank=True)
+    niveau = models.CharField(max_length=40, blank=True)
+    student_code = models.CharField(max_length=40, blank=True)
+    organization = models.CharField(max_length=140, blank=True)
+    bio = models.TextField(blank=True)
+    phone = models.CharField(max_length=40, blank=True)
+    avatar_url = models.TextField(blank=True)  # URL sécurisée ou image compressée validée
+    avatar_is_public = models.BooleanField(default=True)
+    preferred_lang = models.CharField(max_length=8, default="fr")
+    must_change_password = models.BooleanField(default=False)
+    failed_login_attempts = models.PositiveSmallIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
     email_verified = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
@@ -57,6 +71,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     @property
     def full_name(self):
         return f"{self.first_name} {self.last_name}".strip()
+
+    @property
+    def is_locked(self) -> bool:
+        return bool(self.locked_until and self.locked_until > timezone.now())
 
     def __str__(self):
         return f"{self.full_name} ({self.get_role_display()})"

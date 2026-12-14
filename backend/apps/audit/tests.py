@@ -1,6 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from django.core import mail
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -253,3 +254,77 @@ class KeyceLifeAcceptanceTests(TestCase):
         self.assertEqual(mod.status_code, 200)
         self.assertEqual(mod.data["moderation_status"], ModerationStatus.PUBLISHED)
         self.assertEqual(Article.objects.filter(moderation_status=ModerationStatus.PUBLISHED).count(), 1)
+
+    def test_admin_user_lifecycle_sends_initial_credentials_and_profile_avatar_and_password_change(self):
+        admin = User.objects.create_superuser(
+            email="superadmin@keyce.cm", password="AdminStrong!2026", first_name="Samuel", last_name="Bikoi"
+        )
+        # Un étudiant ne peut pas créer d'utilisateur via l'endpoint admin
+        self.client.force_authenticate(user=self.student)
+        denied = self.client.post(
+            "/api/auth/users/",
+            {"email": "new@keyce.cm", "first_name": "Lea", "last_name": "Ndi", "role": UserRole.COORDINATOR},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 403)
+
+        # Le super admin crée un utilisateur -> email envoyé automatiquement avec mot de passe initial
+        self.client.force_authenticate(user=admin)
+        mail.outbox.clear()
+        created = self.client.post(
+            "/api/auth/users/",
+            {
+                "email": "lea.ndi@keyce.cm",
+                "first_name": "Léa",
+                "last_name": "Ndi",
+                "role": UserRole.CLUB_PRESIDENT,
+                "programme": "Master IA",
+                "niveau": "M1",
+                "send_email": True,
+                "lang": "fr",
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertTrue(created.data["email_sent"])
+        self.assertTrue(created.data["must_change_password"])
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("lea.ndi@keyce.cm", mail.outbox[0].to)
+        self.assertIn("Mot de passe initial", mail.outbox[0].body)
+
+        # Extraire le mot de passe initial depuis l'email et tester la connexion + changement de mot de passe + photo publique
+        body_lines = [l for l in mail.outbox[0].body.splitlines() if "Mot de passe initial" in l]
+        initial_pwd = body_lines[0].split(":", 1)[1].strip()
+
+        self.client.force_authenticate(user=None)
+        login_res = self.client.post("/api/auth/login/", {"email": "lea.ndi@keyce.cm", "password": initial_pwd}, format="json")
+        self.assertEqual(login_res.status_code, 200)
+        self.assertTrue(login_res.data["user"]["must_change_password"])
+
+        new_user = User.objects.get(email="lea.ndi@keyce.cm")
+        self.client.force_authenticate(user=new_user)
+        # Mise à jour photo publique de profil
+        prof_res = self.client.patch(
+            "/api/auth/me/",
+            {"avatar_url": "data:image/webp;base64,UklGRh4AAABXRUJQ", "avatar_is_public": True, "bio": "Présidente AI"},
+            format="json",
+        )
+        self.assertEqual(prof_res.status_code, 200)
+        self.assertEqual(prof_res.data["public_avatar"], "data:image/webp;base64,UklGRh4AAABXRUJQ")
+
+        # Changement de mot de passe
+        ch_res = self.client.post(
+            "/api/auth/change-password/",
+            {"current_password": initial_pwd, "new_password": "NewSecurePassword!2026"},
+            format="json",
+        )
+        self.assertEqual(ch_res.status_code, 200)
+        new_user.refresh_from_db()
+        self.assertFalse(new_user.must_change_password)
+
+        # Protection anti force brute (5 échecs -> 429)
+        self.client.force_authenticate(user=None)
+        for _ in range(5):
+            self.client.post("/api/auth/login/", {"email": "lea.ndi@keyce.cm", "password": "WrongPassword!"}, format="json")
+        locked = self.client.post("/api/auth/login/", {"email": "lea.ndi@keyce.cm", "password": "NewSecurePassword!2026"}, format="json")
+        self.assertEqual(locked.status_code, 429)
