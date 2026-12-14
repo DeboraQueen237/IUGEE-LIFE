@@ -1,0 +1,22 @@
+export const en_expo: Record<string, string> = {
+  "Événement Signature Semestriel • Portes Ouvertes": "Semester Signature Event • Open Day",
+  "KEYCE CLUB EXPO — Le Campus en Vitrine": "KEYCE CLUB EXPO — Campus Showcase",
+  "Catalogue des stands, démonstrations en direct, pitchs de sponsoring, scène ouverte TALENT LAB et QR codes de découverte pour les visiteurs et entreprises partenaires.": "Booth directory, live demos, sponsorship pitches, TALENT LAB open stage and discovery QR codes for visitors and partner companies.",
+  "{n} passages stands enregistrés": "{n} booth check-ins logged",
+  "Ouverture & Visite Stands": "Opening & Booth Tours",
+  "Démos prototypes IA, apps, design et créations mode.": "Live demos of AI prototypes, apps, design and fashion pieces.",
+  "Pitchs de Sponsoring": "Sponsorship Pitches",
+  "Chaque club présente un besoin concret et sa contrepartie.": "Each club pitches a concrete need and its counterpart.",
+  "Espace Entreprises & ONG": "Companies & NGOs Corner",
+  "Rencontres stages, mentorat et adhésions sur place par QR.": "Internship networking, mentoring and on-site QR sign-ups.",
+  "Scène Ouverte & Finale TALENT LAB": "Open Stage & TALENT LAB Finale",
+  "Performances, remise de prix utiles et couverture KEYCE PRESS.": "Live performances, practical awards and KEYCE PRESS coverage.",
+  "Toutes les zones ({n})": "All zones ({n})",
+  "STAND {num}": "BOOTH {num}",
+  "Stand {num}": "Booth {num}",
+  "{n} visites": "{n} visits",
+  "Besoin Sponsoring :": "Sponsorship Need:",
+  "QR Stand": "Booth QR",
+  "Simuler visite": "Simulate check-in",
+  "Scannez ce QR sur le stand pour découvrir les réalisations du club ou adhérer sur place.": "Scan this booth QR to explore club projects or join on site."
+};

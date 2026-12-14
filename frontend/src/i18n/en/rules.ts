@@ -1,0 +1,22 @@
+export const en_rules: Record<string, string> = {
+  "Seule la coordinatrice (ou super admin) peut recommander une dépense.": "Only the coordinator (or super admin) can recommend an expense.",
+  "Ségrégation des tâches : vous ne pouvez pas recommander votre propre demande.": "Segregation of duties: you cannot recommend your own request.",
+  "Cette demande n'est plus au stade de vérification initiale.": "This request is no longer at the initial review stage.",
+  "Seul le BDE / Président ou le Super Admin peut approuver définitivement.": "Only the Student Union President or the Super Admin can give final approval.",
+  "Auto-approbation bloquée : l'initiateur ne peut jamais valider sa propre dépense.": "Self-approval blocked: the requester can never approve their own expense.",
+  "Cette demande a déjà fait l'objet d'une décision.": "A decision has already been made on this request.",
+  "Exemplaire": "Exemplary",
+  "Dynamique": "Dynamic",
+  "À accompagner": "Needs support",
+  "Relance requise": "Follow-up required",
+  "Correspond directement à vos domaines d'intérêt": "Directly matches your areas of interest",
+  "Fort accent sur la réalisation technique et les projets": "Strong focus on hands-on technical projects",
+  "Développe votre posture pro, pitch et leadership": "Builds your professional posture, pitching and leadership",
+  "Espace idéal pour créer, produire et vous exprimer": "Ideal space to create, produce and express yourself",
+  "Aligné avec votre envie d'impact collectif et d'inclusion": "Aligned with your wish for collective impact and inclusion",
+  "Inclut des prises de parole, scènes ouvertes ou démos": "Includes public speaking, open stages and demos",
+  "Encadrement actif par des mentors et professionnels": "Active guidance from mentors and professionals",
+  "Propose des défis, concours ou tournois encadrés": "Offers supervised challenges, contests and tournaments",
+  "Format ateliers pratiques hebdomadaires": "Weekly hands-on workshop format",
+  "Parcours accessible aux débutants": "Beginner-friendly path"
+};

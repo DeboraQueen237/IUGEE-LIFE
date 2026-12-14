@@ -1,0 +1,23 @@
+export const en_discovery: Record<string, string> = {
+  "Touche Originale • Sans profilage sensible": "Signature Feature • Zero sensitive profiling",
+  "Club Discovery — Trouvez vos clubs KEYCE": "Club Discovery — Find your KEYCE clubs",
+  "Répondez à 4 préférences simples d'apprentissage : l'algorithme transparent calcule en temps réel les clubs les plus compatibles sans stocker aucune donnée sensible.": "Answer 4 simple learning preferences: our transparent matcher ranks the best clubs in real time without storing sensitive profile data.",
+  "Réinitialiser": "Reset",
+  "1. Quelles dimensions vous attirent ?": "1. Which dimensions interest you?",
+  "2. Votre objectif principal ce semestre": "2. Your main goal this semester",
+  "Construire des projets techniques, code, IA ou hardware": "Build technical projects in code, AI or hardware",
+  "Développer mon leadership, pitch, CV et réseau pro": "Grow my leadership, pitching, CV and career network",
+  "Créer (design, photo, vidéo, scène, presse, mode)": "Create (design, photo, video, stage, press, fashion)",
+  "M'engager pour l'inclusion STEM et l'impact citoyen": "Champion STEM inclusion and civic impact",
+  "3. Format d'activité préféré": "3. Preferred activity format",
+  "Ateliers pratiques": "Hands-on workshops",
+  "Mentorat & coaching": "Mentoring & coaching",
+  "Scène, démos & pitch": "Stage, demos & pitching",
+  "Défis, CTF & concours": "Challenges, CTF & contests",
+  "Prioriser les clubs ouverts aux débutants / cotisation accessible": "Prioritise beginner-friendly clubs / accessible fees",
+  "Vos 6 meilleures correspondances": "Your top 6 matches",
+  "Calcul local transparent": "Transparent local scoring",
+  "#{rank} • {score}% match": "#{rank} • {score}% match",
+  "Adhérer": "Join",
+  "Fiche": "Details"
+};
