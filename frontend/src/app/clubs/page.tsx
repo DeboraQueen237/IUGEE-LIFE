@@ -274,6 +274,29 @@ export default function ClubsPage() {
           </div>
 
           {/* Club Grid */}
+          {filteredClubs.length === 0 ? (
+            <div className="surface-card rounded-3xl p-10 text-center space-y-3 max-w-xl mx-auto">
+              <Users className="w-8 h-8 text-[#0891B2] mx-auto" />
+              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                {clubs.length === 0
+                  ? t("Aucun club enregistré pour le moment")
+                  : t("Aucun club ne correspond à ces filtres")}
+              </h3>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                {clubs.length === 0
+                  ? t("Votre base neutre est prête : créez le premier club réel de KEYCE pour lancer la vie associative.")
+                  : t("Modifiez votre recherche ou réinitialisez les filtres ci-dessus.")}
+              </p>
+              <button
+                type="button"
+                onClick={() => setTab("propose")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#6D28D9] hover:bg-violet-700 text-white px-4 py-2.5 text-xs font-bold cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                {t("Créer le premier club")}
+              </button>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
             {filteredClubs.map((club) => {
               const dim = clubDimensionMeta(club.dimension);
@@ -360,6 +383,7 @@ export default function ClubsPage() {
               );
             })}
           </div>
+          )}
         </>
       )}
 

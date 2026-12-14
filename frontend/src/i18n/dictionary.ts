@@ -15,6 +15,7 @@ import { en_talentlab } from "./en/talentlab";
 import { en_admin } from "./en/admin";
 import { en_auth } from "./en/auth";
 import { en_seed } from "./en/seed";
+import { en_profile } from "./en/profile";
 
 export const EN: Record<string, string> = {
   ...en_common,
@@ -34,5 +35,6 @@ export const EN: Record<string, string> = {
   ...en_admin,
   ...en_auth,
   ...en_seed,
+  ...en_profile,
 };
 

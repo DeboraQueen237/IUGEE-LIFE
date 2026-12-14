@@ -7,17 +7,17 @@
   --keyce-violet: #6d28d9;
   --keyce-cyan: #0891b2;
   --keyce-amber: #d97706;
-  --surface-canvas: #f8fafc;
+  --surface-canvas: #f6f8fb;
   --surface-card: #ffffff;
-  --surface-border: #e2e8f0;
+  --surface-border: #e5e9f0;
   --text-primary: #0f172a;
   --text-secondary: #475569;
 }
 
 .dark {
-  --surface-canvas: #090e1c;
-  --surface-card: #11182c;
-  --surface-border: #1e293b;
+  --surface-canvas: #0b1120;
+  --surface-card: #111827;
+  --surface-border: #1f2937;
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
 }
@@ -47,34 +47,33 @@
 .surface-card {
   background-color: var(--surface-card);
   border: 1px solid var(--surface-border);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(23, 37, 84, 0.03);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 6px 20px rgba(15, 23, 42, 0.025);
 }
 
 .dark .surface-card {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 8px 24px rgba(0, 0, 0, 0.18);
 }
 
+/* Calmer, refined executive navy-indigo gradient (less saturated) */
 .keyce-gradient-header {
-  background: linear-gradient(125deg, #172554 0%, #312e81 48%, #5b21b6 84%, #0e7490 100%);
+  background: linear-gradient(130deg, #172554 0%, #1e2d6b 55%, #3730a3 100%);
 }
 
-/* Custom thin scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.35);
+  background: rgba(100, 116, 139, 0.28);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.6);
+  background: rgba(100, 116, 139, 0.5);
 }
 
-/* Print layout for official receipts and Talent Passport attestations */
 @media print {
   aside,
   nav,

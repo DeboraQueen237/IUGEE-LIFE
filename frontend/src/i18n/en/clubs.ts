@@ -93,5 +93,10 @@ export const en_clubs: Record<string, string> = {
   "Validé par": "Verified by",
   "Système / Exonération": "System / Fee waiver",
   "Validité": "Valid until",
-  "Imprimer / Exporter PDF": "Print / Export PDF"
+  "Imprimer / Exporter PDF": "Print / Export PDF",
+  "Aucun club enregistré pour le moment": "No clubs registered yet",
+  "Aucun club ne correspond à ces filtres": "No clubs match these filters",
+  "Votre base neutre est prête : créez le premier club réel de KEYCE pour lancer la vie associative.": "Your neutral workspace is ready: create KEYCE's first real club to kick off student life.",
+  "Modifiez votre recherche ou réinitialisez les filtres ci-dessus.": "Adjust your search or clear the filters above.",
+  "Créer le premier club": "Create the first club"
 };

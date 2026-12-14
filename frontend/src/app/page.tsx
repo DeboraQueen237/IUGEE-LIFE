@@ -42,7 +42,9 @@ import { useI18n } from "@/i18n/I18nContext";
 export default function DashboardPage() {
   const { t } = useI18n();
   const {
+    dataMode,
     currentUser,
+    users,
     clubs,
     memberships,
     events,
@@ -111,9 +113,83 @@ export default function DashboardPage() {
 
   const governanceMode = isGovernance(currentUser.role);
   const financeMode = canManageFinance(currentUser.role);
+  const isNeutralEmpty = dataMode === "production" && clubs.length === 0;
 
   return (
     <div className="space-y-7">
+      {/* Guided Setup Banner when Production Neutral Base is fresh */}
+      {isNeutralEmpty && (
+        <section className="surface-card rounded-3xl p-6 sm:p-8 space-y-6 border-l-4 border-l-[#172554]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <StatusBadge tone="navy">{t("Base Neutre de Production — Données réelles KEYCE")}</StatusBadge>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white pt-1">
+                {t("Démarrez votre espace KEYCE CAMPUS LIFE en 4 étapes")}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
+                {t(
+                  "Aucune donnée fictive n'encombre cet espace. Remplissez directement les comptes, clubs, budgets et événements réels de votre établissement."
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {[
+              {
+                num: "01",
+                title: t("Profil & Sécurité"),
+                desc: t("Ajoutez votre photo publique et personnalisez votre mot de passe initial."),
+                href: "/profile",
+                done: !currentUser.mustChangePassword && Boolean(currentUser.avatarUrl),
+              },
+              {
+                num: "02",
+                title: t("Créer les utilisateurs"),
+                desc: t("Ajoutez la coordinatrice, le BDE, les présidents et étudiants (email auto)."),
+                href: "/admin",
+                done: users.length > 1,
+              },
+              {
+                num: "03",
+                title: t("Enregistrer vos clubs"),
+                desc: t("Créez les clubs réels de KEYCE avec leurs missions, chartes et budgets."),
+                href: "/clubs",
+                done: clubs.length > 0,
+              },
+              {
+                num: "04",
+                title: t("Agenda & Vendredis"),
+                desc: t("Planifiez vos premiers ateliers, conférences et QR de présence sans PII."),
+                href: "/events",
+                done: events.length > 0,
+              },
+            ].map((step) => (
+              <Link
+                key={step.num}
+                href={step.href}
+                className="group rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 p-4 hover:border-[#6D28D9] transition-all flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono-code text-xs font-extrabold text-[#6D28D9] dark:text-violet-400">
+                      {step.num}
+                    </span>
+                    {step.done && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+                  </div>
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white group-hover:text-[#6D28D9] transition-colors">
+                    {step.title}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{step.desc}</p>
+                </div>
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0891B2]">
+                  {t("Commencer")} <ArrowRight className="w-3.5 h-3.5" />
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
       {/* Hero Banner */}
       <section className="relative overflow-hidden rounded-3xl keyce-gradient-header p-6 sm:p-8 text-white shadow-xl shadow-indigo-950/15">
         <CampusHeroBackdrop />
