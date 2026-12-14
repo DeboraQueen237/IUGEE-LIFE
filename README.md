@@ -9,8 +9,13 @@ KEYCE LIFE est la plateforme numérique interne de **KEYCE CAMPUS LIFE**. Elle c
 
 ## Déploiement en ligne
 
-- **Application Web & PWA en ligne** : `https://deboraqueen237.github.io/KEYCE-LIFE/`
+- **Hébergement recommandé (accessible Orange & MTN Cameroun)** : **Vercel** (Next.js SSR + route API `/api/send-credentials` + en-têtes HTTP de sécurité) — `vercel.json` préconfiguré.
 - **Dépôt GitHub** : `https://github.com/DeboraQueen237/KEYCE-LIFE`
+
+## Base Neutre de Production vs Mode Test Développeur
+
+- **Base Neutre (par défaut)** : démarre sans aucune donnée fictive afin de saisir directement les vrais comptes, clubs, budgets, événements et articles de KEYCE Informatique & IA. Compte d'initialisation Super Administrateur : `admin@keyce.cm` / `KeyceAdmin!2026` (à modifier immédiatement dans **Mon Profil > Sécurité**).
+- **Mode Test Développeur** : accessible dans **Administration > Base & Emails** (ou depuis `/auth`), stocké dans un espace strictement isolé pour tester la plateforme avec le jeu de 19 clubs et 7 rôles sans jamais affecter les données réelles.
 
 ---
 
