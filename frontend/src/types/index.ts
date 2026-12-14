@@ -1,3 +1,5 @@
+export type DataMode = "production" | "dev_test";
+
 export type UserRole =
   | "super_admin"
   | "bde_president"
@@ -52,10 +54,34 @@ export interface UserAccount {
   managedClubIds?: string[];
   organization?: string;
   expertise?: string;
+  bio?: string;
+  phone?: string;
+  avatarUrl?: string;
+  avatarIsPublic?: boolean;
+  mustChangePassword?: boolean;
+  passwordHash?: string;
+  passwordSalt?: string;
+  failedLoginAttempts?: number;
+  lockedUntil?: string | null;
+  createdAt?: string;
   isActive: boolean;
   emailVerified: boolean;
   avatarInitials: string;
   accentColor: string;
+}
+
+export interface EmailDispatchReceipt {
+  id: string;
+  to: string;
+  recipientName: string;
+  roleLabel: string;
+  subject: string;
+  body: string;
+  initialPassword: string;
+  deliveryMode: "resend" | "webhook" | "local_preview";
+  delivered: boolean;
+  sentAt: string;
+  isReset?: boolean;
 }
 
 export interface DecisionRecord {
@@ -124,7 +150,7 @@ export interface Membership {
 
 export interface CampusEvent {
   id: string;
-  clubId: string | null; // null = BDE / Campus-wide
+  clubId: string | null;
   clubName: string;
   title: string;
   description: string;
@@ -142,7 +168,7 @@ export interface CampusEvent {
 }
 
 export interface QRAttendanceToken {
-  token: string; // Opaque, zero PII
+  token: string;
   eventId: string;
   studentId: string;
   expiresAt: string;
@@ -196,7 +222,7 @@ export interface FinancialTransaction {
   clubId: string;
   clubName: string;
   type: "income" | "expense" | "fee" | "sponsorship" | "correction";
-  amountFcfa: number; // Integer FCFA exact arithmetic
+  amountFcfa: number;
   description: string;
   occurredAt: string;
   verifiedByName: string;

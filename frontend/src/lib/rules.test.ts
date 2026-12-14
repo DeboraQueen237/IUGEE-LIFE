@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { setActiveLang, translate } from "@/i18n/core";
 import {
+  evaluatePasswordStrength,
+  generateSecurePassword,
+  hashPasswordSalted,
+  verifyPasswordSalted,
+} from "@/lib/security";
+import {
   canApproveClub,
   canApproveExpense,
   canReviewClub,
@@ -86,5 +92,17 @@ describe("KEYCE LIFE — Règles métier & Sécurité", () => {
     );
 
     setActiveLang("fr");
+  });
+
+  it("hache et vérifie les mots de passe avec sel SHA-256 et valide leur robustesse", async () => {
+    const generated = generateSecurePassword(12);
+    expect(generated.length).toBeGreaterThanOrEqual(12);
+    expect(evaluatePasswordStrength(generated).valid).toBe(true);
+    expect(evaluatePasswordStrength("abc").valid).toBe(false);
+
+    const { hash, salt } = await hashPasswordSalted(generated);
+    expect(hash).not.toBe(generated);
+    expect(await verifyPasswordSalted(generated, hash, salt)).toBe(true);
+    expect(await verifyPasswordSalted("WrongPassword1!", hash, salt)).toBe(false);
   });
 });
