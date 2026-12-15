@@ -1,4 +1,4 @@
-﻿import { en_common } from "./en/common";
+import { en_common } from "./en/common";
 import { en_rules } from "./en/rules";
 import { en_context } from "./en/context";
 import { en_dashboard } from "./en/dashboard";
