@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type {
   AppNotification,
   AttendanceRecord,
@@ -59,17 +59,13 @@ import {
   evaluatePasswordStrength,
   generateSecurePassword,
   hashPasswordSalted,
-  verifyPasswordSalted,
 } from "@/lib/security";
 import { getActiveLang, translate as t } from "@/i18n/core";
 
-const MODE_KEY = "keyce_life_active_mode_v2";
-const STORAGE_PROD_KEY = "keyce_life_prod_v2";
-const STORAGE_DEV_KEY = "keyce_life_dev_v2";
+const DARK_MODE_KEY = "keyce_life_dark_mode_v2";
+const STORAGE_DEV_KEY = "keyce_life_dev_sandbox_v2";
 
-export const DEFAULT_ADMIN_EMAIL = "admin@keyce.cm";
-export const DEFAULT_ADMIN_INITIAL_PASSWORD = "KeyceAdmin!2026";
-export const DEFAULT_DEV_PASSWORD = "KeyceLife2026!";
+export type DatabaseStatus = "checking" | "connected" | "not_configured" | "error";
 
 export interface ToastItem {
   id: string;
@@ -123,35 +119,26 @@ const ROLE_COLORS: Record<UserRole, string> = {
   professional: "#059669",
 };
 
-/**
- * Base Neutre de Production : zéro donnée fictive, prête pour les vraies données de l'école KEYCE.
- * Contient uniquement le compte Super Administrateur d'initialisation.
- */
-function buildNeutralProductionState(): PersistedState {
-  const bootstrapAdmin: UserAccount = {
-    id: "u-root-admin",
-    email: DEFAULT_ADMIN_EMAIL,
-    firstName: "Administrateur",
-    lastName: "KEYCE",
-    role: "super_admin",
-    roleLabel: "Super Administrateur",
-    programme: "Direction KEYCE Informatique & IA",
-    bio: "",
-    phone: "",
-    avatarUrl: "",
-    avatarIsPublic: true,
-    mustChangePassword: true,
-    isActive: true,
-    emailVerified: true,
-    avatarInitials: "AK",
-    accentColor: "#172554",
-    createdAt: new Date().toISOString(),
-  };
+const GUEST_PLACEHOLDER_USER: UserAccount = {
+  id: "u-guest",
+  email: "",
+  firstName: "Visiteur",
+  lastName: "KEYCE",
+  role: "student",
+  roleLabel: "Étudiant",
+  avatarIsPublic: true,
+  mustChangePassword: false,
+  isActive: false,
+  emailVerified: false,
+  avatarInitials: "KL",
+  accentColor: "#172554",
+};
 
+function buildEmptyUnauthenticatedState(): PersistedState {
   return {
-    currentUserId: bootstrapAdmin.id,
-    isAuthenticated: true,
-    users: [bootstrapAdmin],
+    currentUserId: "",
+    isAuthenticated: false,
+    users: [],
     clubs: [],
     memberships: [],
     events: [],
@@ -167,47 +154,24 @@ function buildNeutralProductionState(): PersistedState {
     impactProjects: [],
     expoStands: [],
     talentPassport: {
-      studentId: bootstrapAdmin.id,
-      studentCode: "KYC-ADMIN-001",
-      headline: "Administration KEYCE CAMPUS LIFE",
+      studentId: "",
+      studentCode: "",
+      headline: "KEYCE CAMPUS LIFE",
       skills: [],
       projects: [],
       badges: [],
       hoursLogged: 0,
       workshopsCompleted: 0,
     },
-    auditLogs: [
-      {
-        id: "aud-init-prod",
-        timestamp: new Date().toISOString(),
-        actorId: bootstrapAdmin.id,
-        actorName: "Système KEYCE LIFE",
-        actorRole: "super_admin",
-        action: "WORKSPACE_INITIALIZED",
-        entityType: "System",
-        entityId: "prod-neutral",
-        summary: "Base neutre de production initialisée — prête pour les données réelles de KEYCE.",
-        severity: "security",
-      },
-    ],
-    notifications: [
-      {
-        id: "notif-welcome-prod",
-        title: "Base neutre KEYCE prête",
-        message: "Personnalisez votre profil, modifiez votre mot de passe initial puis créez vos premiers comptes et clubs réels.",
-        createdAt: new Date().toISOString(),
-        read: false,
-        category: "governance",
-        targetRoute: "/profile",
-      },
-    ],
+    auditLogs: [],
+    notifications: [],
     emailReceipts: [],
     darkMode: false,
   };
 }
 
 /**
- * Mode Test Développeur : jeu de données complet (7 rôles, 19 clubs, événements, finances, presse, partenaires).
+ * Mode Test Développeur : réservé au Super Administrateur connecté (local uniquement, n'impacte jamais PostgreSQL).
  */
 function buildDevSandboxState(): PersistedState {
   return {
@@ -241,12 +205,11 @@ function buildDevSandboxState(): PersistedState {
   };
 }
 
-function loadStateForMode(mode: DataMode): PersistedState {
-  const key = mode === "production" ? STORAGE_PROD_KEY : STORAGE_DEV_KEY;
-  const fallback = mode === "production" ? buildNeutralProductionState() : buildDevSandboxState();
+function loadDevSandboxState(): PersistedState {
+  const fallback = buildDevSandboxState();
   if (typeof window === "undefined") return fallback;
   try {
-    const raw = localStorage.getItem(key);
+    const raw = sessionStorage.getItem(STORAGE_DEV_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
       return {
@@ -256,7 +219,7 @@ function loadStateForMode(mode: DataMode): PersistedState {
       };
     }
   } catch {
-    // ignore malformed storage
+    // ignore
   }
   return fallback;
 }
@@ -264,6 +227,10 @@ function loadStateForMode(mode: DataMode): PersistedState {
 interface KeyceLifeContextValue extends PersistedState {
   dataMode: DataMode;
   setDataMode: (mode: DataMode) => void;
+  canUseDevMode: boolean;
+  authLoading: boolean;
+  dbStatus: DatabaseStatus;
+  refreshFromServer: () => Promise<void>;
   currentUser: UserAccount;
   isOnline: boolean;
   simulatedOffline: boolean;
@@ -274,9 +241,13 @@ interface KeyceLifeContextValue extends PersistedState {
   toggleDarkMode: () => void;
   // Auth & Profile
   switchUser: (userId: string) => void;
-  loginWithCredentials: (email: string, password: string) => Promise<{ ok: boolean; message: string; mustChangePassword?: boolean }>;
+  loginWithCredentials: (
+    email: string,
+    password: string,
+    remember?: boolean
+  ) => Promise<{ ok: boolean; message: string; mustChangePassword?: boolean }>;
   loginByEmail: (email: string) => { ok: boolean; message: string };
-  logout: () => void;
+  logout: () => Promise<void>;
   registerStudentAccount: (input: {
     firstName: string;
     lastName: string;
@@ -295,7 +266,7 @@ interface KeyceLifeContextValue extends PersistedState {
     phone?: string;
     avatarUrl?: string;
     avatarIsPublic: boolean;
-  }) => void;
+  }) => Promise<void>;
   changeOwnPassword: (currentPassword: string, newPassword: string) => Promise<{ ok: boolean; message: string }>;
   // Admin User Management
   updateUserRole: (userId: string, newRole: UserRole) => void;
@@ -324,8 +295,8 @@ interface KeyceLifeContextValue extends PersistedState {
       managedClubIds?: string[];
       isActive: boolean;
     }
-  ) => { ok: boolean; message: string };
-  adminDeleteUser: (userId: string) => { ok: boolean; message: string };
+  ) => Promise<{ ok: boolean; message: string }>;
+  adminDeleteUser: (userId: string) => Promise<{ ok: boolean; message: string }>;
   adminResetUserPassword: (userId: string) => Promise<{ ok: boolean; message: string; receipt?: EmailDispatchReceipt }>;
   // Clubs
   proposeClub: (input: {
@@ -434,57 +405,226 @@ const KeyceLifeContext = createContext<KeyceLifeContextValue | null>(null);
 
 export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
   const [dataMode, setDataModeState] = useState<DataMode>("production");
-  const [state, setState] = useState<PersistedState>(buildNeutralProductionState);
-  const [hydrated, setHydrated] = useState(false);
+  const [state, setState] = useState<PersistedState>(buildEmptyUnauthenticatedState);
+  const [realAuthUser, setRealAuthUser] = useState<UserAccount | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [dbStatus, setDbStatus] = useState<DatabaseStatus>("checking");
   const [browserOnline, setBrowserOnline] = useState(true);
   const [simulatedOffline, setSimulatedOffline] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const isOnline = browserOnline && !simulatedOffline;
+  const canUseDevMode = realAuthUser?.role === "super_admin";
 
-  // Hydrate active mode + workspace and ensure initial salted password hashes exist
+  // Refs to control PostgreSQL workspace syncing without feedback loops
+  const workspaceReadyRef = useRef(false);
+  const skipNextSyncRef = useRef(false);
+  const knownAuditIdsRef = useRef<Set<string>>(new Set());
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const loadWorkspaceFromServer = useCallback(async (preferredDarkMode?: boolean) => {
+    const res = await fetch("/api/workspace", { credentials: "include", cache: "no-store" });
+    if (!res.ok) {
+      if (res.status === 503) setDbStatus("not_configured");
+      return false;
+    }
+    const payload = (await res.json()) as {
+      currentUser: UserAccount;
+      users: UserAccount[];
+      workspace: {
+        clubs?: Club[];
+        memberships?: Membership[];
+        events?: CampusEvent[];
+        qrTokens?: QRAttendanceToken[];
+        attendances?: AttendanceRecord[];
+        budgets?: ClubBudget[];
+        expenses?: ExpenseRequest[];
+        transactions?: FinancialTransaction[];
+        partners?: PartnerLead[];
+        sponsorNeeds?: SponsorNeed[];
+        articles?: PressArticle[];
+        opportunities?: OpportunityItem[];
+        impactProjects?: ImpactProject[];
+        expoStands?: ExpoStand[];
+        talentPassports?: Record<string, TalentPassportData>;
+        notifications?: AppNotification[];
+      };
+      auditLogs: AuditLogEntry[];
+      emailReceipts: EmailDispatchReceipt[];
+    };
+
+    const userPassport = payload.workspace.talentPassports?.[payload.currentUser.id] ?? {
+      studentId: payload.currentUser.id,
+      studentCode: payload.currentUser.studentCode || `KYC-${payload.currentUser.id.slice(-4).toUpperCase()}`,
+      headline: payload.currentUser.programme || "KEYCE CAMPUS LIFE",
+      skills: [],
+      projects: [],
+      badges: [],
+      hoursLogged: 0,
+      workshopsCompleted: 0,
+    };
+
+    knownAuditIdsRef.current = new Set((payload.auditLogs ?? []).map((l) => l.id));
+    skipNextSyncRef.current = true;
+    workspaceReadyRef.current = true;
+    setRealAuthUser(payload.currentUser);
+    setDbStatus("connected");
+    setDataModeState("production");
+    setState((prev) => ({
+      currentUserId: payload.currentUser.id,
+      isAuthenticated: true,
+      users: payload.users ?? [payload.currentUser],
+      clubs: payload.workspace.clubs ?? [],
+      memberships: payload.workspace.memberships ?? [],
+      events: payload.workspace.events ?? [],
+      qrTokens: payload.workspace.qrTokens ?? [],
+      attendances: payload.workspace.attendances ?? [],
+      budgets: payload.workspace.budgets ?? [],
+      expenses: payload.workspace.expenses ?? [],
+      transactions: payload.workspace.transactions ?? [],
+      partners: payload.workspace.partners ?? [],
+      sponsorNeeds: payload.workspace.sponsorNeeds ?? [],
+      articles: payload.workspace.articles ?? [],
+      opportunities: payload.workspace.opportunities ?? [],
+      impactProjects: payload.workspace.impactProjects ?? [],
+      expoStands: payload.workspace.expoStands ?? [],
+      talentPassport: userPassport,
+      auditLogs: payload.auditLogs ?? [],
+      notifications: payload.workspace.notifications ?? [],
+      emailReceipts: payload.emailReceipts ?? [],
+      darkMode: preferredDarkMode ?? prev.darkMode,
+    }));
+    return true;
+  }, []);
+
+  const refreshFromServer = useCallback(async () => {
+    if (dataMode !== "production") return;
+    await loadWorkspaceFromServer();
+  }, [dataMode, loadWorkspaceFromServer]);
+
+  // Hydrate real authenticated session from PostgreSQL on startup
   useEffect(() => {
-    let activeMode: DataMode = "production";
+    let savedDark = false;
     try {
-      const savedMode = localStorage.getItem(MODE_KEY);
-      if (savedMode === "dev_test" || savedMode === "production") {
-        activeMode = savedMode;
-      }
+      savedDark = localStorage.getItem(DARK_MODE_KEY) === "1";
     } catch {
       // ignore
     }
-    setDataModeState(activeMode);
-    const loaded = loadStateForMode(activeMode);
 
-    // Ensure bootstrap users have salted SHA-256 hashes (never plaintext)
-    Promise.all(
-      loaded.users.map(async (u) => {
-        if (u.passwordHash && u.passwordSalt) return u;
-        const defaultPwd =
-          u.email === DEFAULT_ADMIN_EMAIL ? DEFAULT_ADMIN_INITIAL_PASSWORD : DEFAULT_DEV_PASSWORD;
-        const { hash, salt } = await hashPasswordSalted(defaultPwd);
-        return { ...u, passwordHash: hash, passwordSalt: salt };
-      })
-    ).then((securedUsers) => {
-      setState({ ...loaded, users: securedUsers });
-      setHydrated(true);
-    });
-  }, []);
+    (async () => {
+      try {
+        const meRes = await fetch("/api/auth/me", { credentials: "include", cache: "no-store" });
+        if (meRes.status === 503) {
+          setDbStatus("not_configured");
+          setState((prev) => ({ ...prev, isAuthenticated: false, darkMode: savedDark }));
+          setAuthLoading(false);
+          return;
+        }
+        if (meRes.ok) {
+          setDbStatus("connected");
+          await loadWorkspaceFromServer(savedDark);
+        } else {
+          setDbStatus("connected");
+          setRealAuthUser(null);
+          setState({ ...buildEmptyUnauthenticatedState(), darkMode: savedDark });
+        }
+      } catch {
+        setDbStatus("error");
+        setRealAuthUser(null);
+        setState({ ...buildEmptyUnauthenticatedState(), darkMode: savedDark });
+      } finally {
+        setAuthLoading(false);
+      }
+    })();
+  }, [loadWorkspaceFromServer]);
 
+  // Persist production workspace mutations directly to PostgreSQL (debounced)
   useEffect(() => {
-    if (!hydrated) return;
-    try {
-      const key = dataMode === "production" ? STORAGE_PROD_KEY : STORAGE_DEV_KEY;
-      localStorage.setItem(key, JSON.stringify(state));
-      localStorage.setItem(MODE_KEY, dataMode);
-    } catch {
-      // Storage full
+    if (!workspaceReadyRef.current || !state.isAuthenticated || dataMode !== "production") return;
+    if (skipNextSyncRef.current) {
+      skipNextSyncRef.current = false;
+      return;
     }
-  }, [state, dataMode, hydrated]);
+
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      const freshAudits = state.auditLogs.filter((l) => !knownAuditIdsRef.current.has(l.id));
+      freshAudits.forEach((l) => knownAuditIdsRef.current.add(l.id));
+
+      fetch("/api/workspace", {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspace: {
+            clubs: state.clubs,
+            memberships: state.memberships,
+            events: state.events,
+            qrTokens: state.qrTokens,
+            attendances: state.attendances,
+            budgets: state.budgets,
+            expenses: state.expenses,
+            transactions: state.transactions,
+            partners: state.partners,
+            sponsorNeeds: state.sponsorNeeds,
+            articles: state.articles,
+            opportunities: state.opportunities,
+            impactProjects: state.impactProjects,
+            expoStands: state.expoStands,
+            talentPassports: state.currentUserId
+              ? { [state.currentUserId]: state.talentPassport }
+              : {},
+            notifications: state.notifications,
+          },
+          newAuditLogs: freshAudits,
+        }),
+      }).catch(() => undefined);
+    }, 350);
+
+    return () => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    };
+  }, [
+    dataMode,
+    state.isAuthenticated,
+    state.currentUserId,
+    state.clubs,
+    state.memberships,
+    state.events,
+    state.qrTokens,
+    state.attendances,
+    state.budgets,
+    state.expenses,
+    state.transactions,
+    state.partners,
+    state.sponsorNeeds,
+    state.articles,
+    state.opportunities,
+    state.impactProjects,
+    state.expoStands,
+    state.talentPassport,
+    state.notifications,
+    state.auditLogs,
+  ]);
+
+  // Persist Super-Admin-only local dev sandbox in sessionStorage (never touches PostgreSQL)
+  useEffect(() => {
+    if (dataMode !== "dev_test") return;
+    try {
+      sessionStorage.setItem(STORAGE_DEV_KEY, JSON.stringify(state));
+    } catch {
+      // ignore
+    }
+  }, [dataMode, state]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
     document.documentElement.classList.toggle("dark", state.darkMode);
+    try {
+      localStorage.setItem(DARK_MODE_KEY, state.darkMode ? "1" : "0");
+    } catch {
+      // ignore
+    }
   }, [state.darkMode]);
 
   useEffect(() => {
@@ -504,7 +644,9 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const currentUser =
-    state.users.find((u) => u.id === state.currentUserId) ?? state.users[0];
+    state.users.find((u) => u.id === state.currentUserId) ??
+    realAuthUser ??
+    GUEST_PLACEHOLDER_USER;
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((x) => x.id !== id));
@@ -526,40 +668,37 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
   const setDataMode = useCallback(
     (nextMode: DataMode) => {
       if (nextMode === dataMode) return;
-      // Save current workspace immediately before switching
-      try {
-        const currKey = dataMode === "production" ? STORAGE_PROD_KEY : STORAGE_DEV_KEY;
-        localStorage.setItem(currKey, JSON.stringify(state));
-        localStorage.setItem(MODE_KEY, nextMode);
-      } catch {
-        // ignore
-      }
-      const nextLoaded = loadStateForMode(nextMode);
-      Promise.all(
-        nextLoaded.users.map(async (u) => {
-          if (u.passwordHash && u.passwordSalt) return u;
-          const defaultPwd =
-            u.email === DEFAULT_ADMIN_EMAIL ? DEFAULT_ADMIN_INITIAL_PASSWORD : DEFAULT_DEV_PASSWORD;
-          const { hash, salt } = await hashPasswordSalted(defaultPwd);
-          return { ...u, passwordHash: hash, passwordSalt: salt };
-        })
-      ).then((securedUsers) => {
-        setDataModeState(nextMode);
-        setState({ ...nextLoaded, users: securedUsers });
+      if (nextMode === "dev_test") {
+        if (realAuthUser?.role !== "super_admin") {
+          pushToast({
+            tone: "error",
+            title: t("Accès refusé"),
+            detail: t("Le Mode Test Développeur est strictement réservé au Super Administrateur connecté."),
+          });
+          return;
+        }
+        const sandbox = loadDevSandboxState();
+        setDataModeState("dev_test");
+        setState({ ...sandbox, darkMode: state.darkMode });
         pushToast({
           tone: "info",
-          title:
-            nextMode === "production"
-              ? t("Base Neutre de Production activée")
-              : t("Mode Test Développeur activé"),
-          detail:
-            nextMode === "production"
-              ? t("Vos données réelles KEYCE sont isolées des données de test.")
-              : t("Jeu de données de démonstration chargé dans un espace séparé."),
+          title: t("Mode Test Développeur activé"),
+          detail: t("Sandbox locale uniquement — la base PostgreSQL publique reste totalement intacte."),
+        });
+        return;
+      }
+
+      // Return to live PostgreSQL production database
+      setDataModeState("production");
+      loadWorkspaceFromServer(state.darkMode).then(() => {
+        pushToast({
+          tone: "success",
+          title: t("Base PostgreSQL de production active"),
+          detail: t("Reconnecté aux données réelles KEYCE."),
         });
       });
     },
-    [dataMode, state, pushToast]
+    [dataMode, realAuthUser, state.darkMode, loadWorkspaceFromServer, pushToast]
   );
 
   const appendAudit = (
@@ -592,12 +731,9 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
 
   const switchUser = useCallback(
     (userId: string) => {
+      if (dataMode !== "dev_test") return;
       const target = state.users.find((u) => u.id === userId);
-      if (!target) return;
-      if (!target.isActive) {
-        pushToast({ tone: "error", title: t("Compte suspendu"), detail: t("Ce compte est désactivé par l'administrateur.") });
-        return;
-      }
+      if (!target || !target.isActive) return;
       setState((prev) => ({ ...prev, currentUserId: userId, isAuthenticated: true }));
       pushToast({
         tone: "info",
@@ -605,112 +741,67 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
         detail: t("Périmètre RBAC appliqué : {role}", { role: t(target.roleLabel) }),
       });
     },
-    [state.users, pushToast]
+    [dataMode, state.users, pushToast]
   );
 
   const loginWithCredentials = useCallback(
-    async (email: string, password: string) => {
-      const clean = email.trim().toLowerCase();
-      const found = state.users.find((u) => u.email.toLowerCase() === clean);
-      if (!found) {
-        pushToast({ tone: "error", title: t("Identifiants invalides"), detail: t("Vérifiez votre email et votre mot de passe.") });
-        return { ok: false, message: t("Identifiants invalides ou compte introuvable.") };
-      }
-      if (!found.isActive) {
-        pushToast({ tone: "error", title: t("Compte désactivé"), detail: t("Contactez l'administrateur KEYCE.") });
-        return { ok: false, message: t("Ce compte a été désactivé par l'administrateur.") };
-      }
-      if (found.lockedUntil && new Date(found.lockedUntil).getTime() > Date.now()) {
-        const msg = t("Compte temporairement verrouillé après 5 échecs. Réessayez plus tard ou contactez l'administrateur.");
-        pushToast({ tone: "error", title: t("Sécurité — Compte verrouillé"), detail: msg });
+    async (email: string, password: string, remember = true) => {
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password, remember }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          code?: string;
+          user?: UserAccount;
+          mustChangePassword?: boolean;
+        };
+
+        if (!res.ok || !data.ok || !data.user) {
+          if (data.code === "DATABASE_NOT_CONFIGURED") setDbStatus("not_configured");
+          const msg = data.error || t("Identifiants invalides ou compte introuvable.");
+          pushToast({ tone: "error", title: t("Connexion refusée"), detail: msg });
+          return { ok: false, message: msg };
+        }
+
+        await loadWorkspaceFromServer();
+        pushToast({
+          tone: data.mustChangePassword ? "warning" : "success",
+          title: t("Bienvenue {name}", { name: data.user.firstName }),
+          detail: data.mustChangePassword
+            ? t("Veuillez personnaliser votre mot de passe initial dans Mon Profil.")
+            : t(data.user.roleLabel),
+        });
+        return { ok: true, message: t("Connecté"), mustChangePassword: data.mustChangePassword };
+      } catch {
+        const msg = t("Impossible de contacter le serveur d'authentification.");
+        pushToast({ tone: "error", title: t("Erreur réseau"), detail: msg });
         return { ok: false, message: msg };
       }
-
-      let valid = false;
-      if (found.passwordHash && found.passwordSalt) {
-        valid = await verifyPasswordSalted(password, found.passwordHash, found.passwordSalt);
-      } else {
-        const expected =
-          found.email === DEFAULT_ADMIN_EMAIL ? DEFAULT_ADMIN_INITIAL_PASSWORD : DEFAULT_DEV_PASSWORD;
-        valid = password === expected;
-      }
-
-      if (!valid) {
-        const attempts = (found.failedLoginAttempts ?? 0) + 1;
-        const lock = attempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
-        setState((prev) => ({
-          ...prev,
-          users: prev.users.map((u) =>
-            u.id === found.id ? { ...u, failedLoginAttempts: attempts, lockedUntil: lock } : u
-          ),
-          auditLogs: lock
-            ? appendAudit(prev, found, "AUTH_LOCKOUT", "User", found.id, t("Verrouillage temporaire (15 min) après 5 tentatives échouées"), "security")
-            : prev.auditLogs,
-        }));
-        const msg = lock
-          ? t("Trop de tentatives échouées. Compte verrouillé 15 minutes.")
-          : t("Mot de passe incorrect ({n}/5 tentatives).", { n: attempts });
-        pushToast({ tone: "error", title: t("Connexion refusée"), detail: msg });
-        return { ok: false, message: msg };
-      }
-
-      setState((prev) => ({
-        ...prev,
-        currentUserId: found.id,
-        isAuthenticated: true,
-        users: prev.users.map((u) =>
-          u.id === found.id ? { ...u, failedLoginAttempts: 0, lockedUntil: null } : u
-        ),
-        auditLogs: appendAudit(
-          prev,
-          found,
-          "AUTH_LOGIN",
-          "User",
-          found.id,
-          t("Connexion sécurisée de {email}", { email: found.email }),
-          "security"
-        ),
-      }));
-      pushToast({
-        tone: found.mustChangePassword ? "warning" : "success",
-        title: t("Bienvenue {name}", { name: found.firstName }),
-        detail: found.mustChangePassword
-          ? t("Veuillez personnaliser votre mot de passe initial dans Mon Profil.")
-          : t(found.roleLabel),
-      });
-      return { ok: true, message: t("Connecté"), mustChangePassword: found.mustChangePassword };
     },
-    [state.users, pushToast]
+    [loadWorkspaceFromServer, pushToast]
   );
 
-  const loginByEmail = useCallback(
-    (email: string) => {
-      const clean = email.trim().toLowerCase();
-      const found = state.users.find((u) => u.email.toLowerCase() === clean);
-      if (!found || !found.isActive) {
-        pushToast({ tone: "error", title: t("Compte introuvable"), detail: t("Utilisez un email KEYCE valide.") });
-        return { ok: false, message: t("Compte introuvable.") };
-      }
-      setState((prev) => ({
-        ...prev,
-        currentUserId: found.id,
-        isAuthenticated: true,
-        auditLogs: appendAudit(prev, found, "AUTH_LOGIN", "User", found.id, t("Connexion sécurisée de {email}", { email: found.email }), "security"),
-      }));
-      pushToast({ tone: "success", title: t("Bienvenue {name}", { name: found.firstName }), detail: t(found.roleLabel) });
-      return { ok: true, message: t("Connecté") };
-    },
-    [state.users, pushToast]
-  );
+  const loginByEmail = useCallback(() => {
+    return { ok: false, message: t("Veuillez vous connecter avec votre email et mot de passe.") };
+  }, []);
 
-  const logout = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      isAuthenticated: false,
-      auditLogs: appendAudit(prev, currentUser, "AUTH_LOGOUT", "User", currentUser.id, t("Déconnexion de {email}", { email: currentUser.email }), "security"),
-    }));
+  const logout = useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    } catch {
+      // ignore
+    }
+    workspaceReadyRef.current = false;
+    setRealAuthUser(null);
+    setDataModeState("production");
+    setState((prev) => ({ ...buildEmptyUnauthenticatedState(), darkMode: prev.darkMode }));
     pushToast({ tone: "info", title: t("Session fermée"), detail: t("Vous avez été déconnecté en toute sécurité.") });
-  }, [currentUser, pushToast]);
+  }, [pushToast]);
 
   const registerStudentAccount = useCallback(
     async (input: {
@@ -721,58 +812,38 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
       programme: string;
       niveau: string;
     }) => {
-      const cleanEmail = input.email.trim().toLowerCase();
-      if (state.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
-        return { ok: false, message: t("Un compte existe déjà avec cette adresse email.") };
+      try {
+        const res = await fetch("/api/auth/register", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string; user?: UserAccount };
+        if (!res.ok || !data.ok || !data.user) {
+          const msg = data.error || t("Impossible de créer le compte.");
+          pushToast({ tone: "error", title: t("Inscription refusée"), detail: msg });
+          return { ok: false, message: msg };
+        }
+
+        await loadWorkspaceFromServer();
+        pushToast({
+          tone: "success",
+          title: t("Compte étudiant créé"),
+          detail: t("Matricule attribué : {code}", { code: data.user.studentCode ?? "" }),
+        });
+        return { ok: true, message: t("Compte créé") };
+      } catch {
+        const msg = t("Impossible de contacter le serveur d'inscription.");
+        pushToast({ tone: "error", title: t("Erreur réseau"), detail: msg });
+        return { ok: false, message: msg };
       }
-      const rawPwd = input.password || generateSecurePassword(12);
-      const strength = evaluatePasswordStrength(rawPwd);
-      if (!strength.valid) {
-        return {
-          ok: false,
-          message: t("Le mot de passe doit contenir au moins 8 caractères, une majuscule, une minuscule et un chiffre."),
-        };
-      }
-      const { hash, salt } = await hashPasswordSalted(rawPwd);
-      const newUser: UserAccount = {
-        id: `u-stu-${Date.now()}`,
-        email: cleanEmail,
-        firstName: input.firstName.trim(),
-        lastName: input.lastName.trim(),
-        role: "student",
-        roleLabel: "Étudiant",
-        programme: input.programme.trim() || "Licence Informatique & IA",
-        niveau: input.niveau.trim() || "L1",
-        studentCode: `KYC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
-        avatarIsPublic: true,
-        mustChangePassword: false,
-        passwordHash: hash,
-        passwordSalt: salt,
-        isActive: true,
-        emailVerified: true,
-        avatarInitials: `${input.firstName[0] ?? "E"}${input.lastName[0] ?? "K"}`.toUpperCase(),
-        accentColor: "#0891B2",
-        createdAt: new Date().toISOString(),
-      };
-      setState((prev) => ({
-        ...prev,
-        users: [...prev.users, newUser],
-        currentUserId: newUser.id,
-        isAuthenticated: true,
-        auditLogs: appendAudit(prev, newUser, "AUTH_REGISTER", "User", newUser.id, t("Inscription étudiant {email}", { email: newUser.email }), "security"),
-      }));
-      pushToast({
-        tone: "success",
-        title: t("Compte étudiant créé"),
-        detail: t("Matricule attribué : {code}", { code: newUser.studentCode ?? "" }),
-      });
-      return { ok: true, message: t("Compte créé") };
     },
-    [state.users, pushToast]
+    [loadWorkspaceFromServer, pushToast]
   );
 
   const updateOwnProfile = useCallback(
-    (patch: {
+    async (patch: {
       firstName: string;
       lastName: string;
       programme?: string;
@@ -783,6 +854,44 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
       avatarUrl?: string;
       avatarIsPublic: boolean;
     }) => {
+      if (dataMode === "production") {
+        try {
+          const res = await fetch("/api/profile", {
+            method: "PATCH",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...patch, preferredLang: getActiveLang() }),
+          });
+          const data = (await res.json()) as { ok?: boolean; error?: string; user?: UserAccount };
+          if (!res.ok || !data.ok || !data.user) {
+            pushToast({
+              tone: "error",
+              title: t("Mise à jour impossible"),
+              detail: data.error || t("Erreur serveur."),
+            });
+            return;
+          }
+          const updatedUser = data.user;
+          setRealAuthUser(updatedUser);
+          skipNextSyncRef.current = true;
+          setState((prev) => ({
+            ...prev,
+            users: prev.users.map((u) => (u.id === updatedUser.id ? updatedUser : u)),
+          }));
+          pushToast({
+            tone: "success",
+            title: t("Profil enregistré"),
+            detail: patch.avatarIsPublic
+              ? t("Votre photo et vos informations publiques sont visibles par le campus.")
+              : t("Profil mis à jour (photo masquée aux autres utilisateurs)."),
+          });
+          return;
+        } catch {
+          pushToast({ tone: "error", title: t("Erreur réseau"), detail: t("Impossible d'enregistrer le profil.") });
+          return;
+        }
+      }
+
       const fn = patch.firstName.trim() || currentUser.firstName;
       const ln = patch.lastName.trim() || currentUser.lastName;
       const initials = `${fn[0] ?? "K"}${ln[0] ?? "L"}`.toUpperCase();
@@ -805,42 +914,49 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
               }
             : u
         ),
-        auditLogs: appendAudit(
-          prev,
-          currentUser,
-          "PROFILE_UPDATED",
-          "User",
-          currentUser.id,
-          t("Profil et préférences d'avatar mis à jour pour {email}", { email: currentUser.email }),
-          "info"
-        ),
       }));
-      pushToast({
-        tone: "success",
-        title: t("Profil enregistré"),
-        detail: patch.avatarIsPublic
-          ? t("Votre photo et vos informations publiques sont visibles par le campus.")
-          : t("Profil mis à jour (photo masquée aux autres utilisateurs)."),
-      });
+      pushToast({ tone: "success", title: t("Profil enregistré") });
     },
-    [currentUser, pushToast]
+    [dataMode, currentUser, pushToast]
   );
 
   const changeOwnPassword = useCallback(
     async (currentPassword: string, newPassword: string) => {
-      let currentValid = false;
-      if (currentUser.passwordHash && currentUser.passwordSalt) {
-        currentValid = await verifyPasswordSalted(currentPassword, currentUser.passwordHash, currentUser.passwordSalt);
-      } else {
-        const expected =
-          currentUser.email === DEFAULT_ADMIN_EMAIL ? DEFAULT_ADMIN_INITIAL_PASSWORD : DEFAULT_DEV_PASSWORD;
-        currentValid = currentPassword === expected;
+      if (dataMode === "production") {
+        try {
+          const res = await fetch("/api/profile/password", {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ currentPassword, newPassword }),
+          });
+          const data = (await res.json()) as { ok?: boolean; error?: string; message?: string };
+          if (!res.ok || !data.ok) {
+            const msg = data.error || t("Impossible de modifier le mot de passe.");
+            pushToast({ tone: "error", title: t("Vérification échouée"), detail: msg });
+            return { ok: false, message: msg };
+          }
+          setRealAuthUser((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
+          skipNextSyncRef.current = true;
+          setState((prev) => ({
+            ...prev,
+            users: prev.users.map((u) =>
+              u.id === currentUser.id ? { ...u, mustChangePassword: false } : u
+            ),
+          }));
+          pushToast({
+            tone: "success",
+            title: t("Mot de passe modifié"),
+            detail: t("Votre nouveau mot de passe sécurisé est enregistré en base de données."),
+          });
+          return { ok: true, message: t("Mot de passe mis à jour.") };
+        } catch {
+          const msg = t("Erreur réseau lors de la modification du mot de passe.");
+          pushToast({ tone: "error", title: t("Erreur réseau"), detail: msg });
+          return { ok: false, message: msg };
+        }
       }
-      if (!currentValid) {
-        const msg = t("Le mot de passe actuel est incorrect.");
-        pushToast({ tone: "error", title: t("Vérification échouée"), detail: msg });
-        return { ok: false, message: msg };
-      }
+
       const strength = evaluatePasswordStrength(newPassword);
       if (!strength.valid) {
         const msg = t("Le nouveau mot de passe doit contenir au moins 8 caractères, 1 majuscule, 1 minuscule et 1 chiffre.");
@@ -855,24 +971,11 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
             ? { ...u, passwordHash: hash, passwordSalt: salt, mustChangePassword: false }
             : u
         ),
-        auditLogs: appendAudit(
-          prev,
-          currentUser,
-          "PASSWORD_CHANGED",
-          "User",
-          currentUser.id,
-          t("Mot de passe personnel mis à jour par {email}", { email: currentUser.email }),
-          "security"
-        ),
       }));
-      pushToast({
-        tone: "success",
-        title: t("Mot de passe modifié"),
-        detail: t("Votre nouveau mot de passe sécurisé est actif."),
-      });
+      pushToast({ tone: "success", title: t("Mot de passe modifié") });
       return { ok: true, message: t("Mot de passe mis à jour.") };
     },
-    [currentUser, pushToast]
+    [dataMode, currentUser, pushToast]
   );
 
   const dispatchCredentialsEmail = async (params: {
@@ -961,13 +1064,55 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
         pushToast({ tone: "error", title: t("Accès refusé"), detail: msg });
         return { ok: false, message: msg };
       }
+
+      if (dataMode === "production") {
+        try {
+          const res = await fetch("/api/users", {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...input, lang: getActiveLang() }),
+          });
+          const data = (await res.json()) as {
+            ok?: boolean;
+            error?: string;
+            user?: UserAccount;
+            receipt?: EmailDispatchReceipt;
+          };
+          if (!res.ok || !data.ok || !data.user) {
+            const msg = data.error || t("Impossible de créer l'utilisateur.");
+            pushToast({ tone: "error", title: t("Création impossible"), detail: msg });
+            return { ok: false, message: msg };
+          }
+          const created = data.user;
+          const receipt = data.receipt;
+          skipNextSyncRef.current = true;
+          setState((prev) => ({
+            ...prev,
+            users: [created, ...prev.users],
+            emailReceipts: receipt ? [receipt, ...prev.emailReceipts] : prev.emailReceipts,
+          }));
+          pushToast({
+            tone: "success",
+            title: t("Utilisateur créé : {name}", { name: `${created.firstName} ${created.lastName}` }),
+            detail: receipt?.delivered
+              ? t("Email d'identifiants initiaux envoyé à {email}.", { email: created.email })
+              : t("Compte enregistré en base PostgreSQL — consultez le reçu d'identifiants."),
+          });
+          return { ok: true, message: t("Utilisateur créé."), receipt };
+        } catch {
+          const msg = t("Erreur réseau lors de la création de l'utilisateur.");
+          pushToast({ tone: "error", title: t("Erreur réseau"), detail: msg });
+          return { ok: false, message: msg };
+        }
+      }
+
       const cleanEmail = input.email.trim().toLowerCase();
       if (state.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
         const msg = t("Un compte existe déjà avec cette adresse email.");
         pushToast({ tone: "error", title: t("Email déjà utilisé"), detail: msg });
         return { ok: false, message: msg };
       }
-
       const initialPassword = generateSecurePassword(12);
       const { hash, salt } = await hashPasswordSalted(initialPassword);
       const fn = input.firstName.trim();
@@ -996,7 +1141,6 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
         accentColor: ROLE_COLORS[input.role],
         createdAt: new Date().toISOString(),
       };
-
       const receipt = await dispatchCredentialsEmail({
         to: cleanEmail,
         recipientName: `${fn} ${ln}`,
@@ -1004,41 +1148,19 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
         initialPassword,
         isReset: false,
       });
-
       setState((prev) => ({
         ...prev,
         users: [newUser, ...prev.users],
         emailReceipts: [receipt, ...prev.emailReceipts],
-        auditLogs: appendAudit(
-          prev,
-          currentUser,
-          "USER_CREATED_BY_ADMIN",
-          "User",
-          newUser.id,
-          t("Compte créé pour {email} ({role}) — identifiants initiaux émis ({mode})", {
-            email: cleanEmail,
-            role: input.role,
-            mode: receipt.delivered ? receipt.deliveryMode : "aperçu prêt",
-          }),
-          "security"
-        ),
       }));
-
-      pushToast({
-        tone: "success",
-        title: t("Utilisateur créé : {name}", { name: `${fn} ${ln}` }),
-        detail: receipt.delivered
-          ? t("Email d'identifiants initiaux envoyé à {email}.", { email: cleanEmail })
-          : t("Identifiants générés — consultez l'aperçu d'email pour les transmettre ou configurez RESEND_API_KEY."),
-      });
-
+      pushToast({ tone: "success", title: t("Utilisateur créé (Mode Test Dev)") });
       return { ok: true, message: t("Utilisateur créé."), receipt };
     },
-    [currentUser, state.users, pushToast]
+    [dataMode, currentUser, state.users, pushToast]
   );
 
   const adminUpdateUser = useCallback(
-    (
+    async (
       userId: string,
       patch: {
         firstName: string;
@@ -1055,6 +1177,37 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
       if (currentUser.role !== "super_admin" && currentUser.role !== "bde_president") {
         return { ok: false, message: t("Action réservée à l'administrateur.") };
       }
+
+      if (dataMode === "production") {
+        try {
+          const res = await fetch(`/api/users/${encodeURIComponent(userId)}`, {
+            method: "PATCH",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(patch),
+          });
+          const data = (await res.json()) as { ok?: boolean; error?: string; user?: UserAccount };
+          if (!res.ok || !data.ok || !data.user) {
+            const msg = data.error || t("Impossible de modifier le compte.");
+            pushToast({ tone: "error", title: t("Modification refusée"), detail: msg });
+            return { ok: false, message: msg };
+          }
+          const updated = data.user;
+          if (updated.id === realAuthUser?.id) setRealAuthUser(updated);
+          skipNextSyncRef.current = true;
+          setState((prev) => ({
+            ...prev,
+            users: prev.users.map((u) => (u.id === userId ? updated : u)),
+          }));
+          pushToast({ tone: "success", title: t("Compte utilisateur mis à jour") });
+          return { ok: true, message: t("Modifié") };
+        } catch {
+          const msg = t("Erreur réseau lors de la modification.");
+          pushToast({ tone: "error", title: t("Erreur réseau"), detail: msg });
+          return { ok: false, message: msg };
+        }
+      }
+
       if (userId === currentUser.id && !patch.isActive) {
         const msg = t("Vous ne pouvez pas désactiver votre propre compte administrateur.");
         pushToast({ tone: "error", title: t("Sécurité"), detail: msg });
@@ -1089,28 +1242,15 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
               }
             : u
         ),
-        auditLogs: appendAudit(
-          prev,
-          currentUser,
-          "USER_UPDATED_BY_ADMIN",
-          "User",
-          userId,
-          t("Compte {email} modifié (rôle : {role}, actif : {active})", {
-            email: cleanEmail,
-            role: patch.role,
-            active: patch.isActive ? "oui" : "non",
-          }),
-          "security"
-        ),
       }));
       pushToast({ tone: "success", title: t("Compte utilisateur mis à jour") });
       return { ok: true, message: t("Modifié") };
     },
-    [currentUser, state.users, pushToast]
+    [dataMode, currentUser, realAuthUser, state.users, pushToast]
   );
 
   const adminDeleteUser = useCallback(
-    (userId: string) => {
+    async (userId: string) => {
       if (currentUser.role !== "super_admin") {
         const msg = t("Seul le Super Administrateur peut supprimer un compte.");
         pushToast({ tone: "error", title: t("Accès refusé"), detail: msg });
@@ -1121,25 +1261,44 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
         pushToast({ tone: "error", title: t("Sécurité"), detail: msg });
         return { ok: false, message: msg };
       }
+
+      if (dataMode === "production") {
+        try {
+          const res = await fetch(`/api/users/${encodeURIComponent(userId)}`, {
+            method: "DELETE",
+            credentials: "include",
+          });
+          const data = (await res.json()) as { ok?: boolean; error?: string };
+          if (!res.ok || !data.ok) {
+            const msg = data.error || t("Suppression impossible.");
+            pushToast({ tone: "error", title: t("Erreur"), detail: msg });
+            return { ok: false, message: msg };
+          }
+          const target = state.users.find((u) => u.id === userId);
+          skipNextSyncRef.current = true;
+          setState((prev) => ({
+            ...prev,
+            users: prev.users.filter((u) => u.id !== userId),
+          }));
+          pushToast({ tone: "warning", title: t("Compte supprimé"), detail: target?.email });
+          return { ok: true, message: t("Supprimé") };
+        } catch {
+          const msg = t("Erreur réseau lors de la suppression.");
+          pushToast({ tone: "error", title: t("Erreur réseau"), detail: msg });
+          return { ok: false, message: msg };
+        }
+      }
+
       const target = state.users.find((u) => u.id === userId);
       if (!target) return { ok: false, message: t("Utilisateur introuvable.") };
       setState((prev) => ({
         ...prev,
         users: prev.users.filter((u) => u.id !== userId),
-        auditLogs: appendAudit(
-          prev,
-          currentUser,
-          "USER_DELETED_BY_ADMIN",
-          "User",
-          userId,
-          t("Compte {email} supprimé par le super administrateur", { email: target.email }),
-          "security"
-        ),
       }));
       pushToast({ tone: "warning", title: t("Compte supprimé"), detail: target.email });
       return { ok: true, message: t("Supprimé") };
     },
-    [currentUser, state.users, pushToast]
+    [dataMode, currentUser, state.users, pushToast]
   );
 
   const adminResetUserPassword = useCallback(
@@ -1147,6 +1306,51 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
       if (currentUser.role !== "super_admin" && currentUser.role !== "bde_president") {
         return { ok: false, message: t("Accès refusé.") };
       }
+
+      if (dataMode === "production") {
+        try {
+          const res = await fetch(`/api/users/${encodeURIComponent(userId)}/reset-password`, {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ lang: getActiveLang() }),
+          });
+          const data = (await res.json()) as {
+            ok?: boolean;
+            error?: string;
+            receipt?: EmailDispatchReceipt;
+          };
+          if (!res.ok || !data.ok || !data.receipt) {
+            const msg = data.error || t("Impossible de réinitialiser le mot de passe.");
+            pushToast({ tone: "error", title: t("Erreur"), detail: msg });
+            return { ok: false, message: msg };
+          }
+          const receipt = data.receipt;
+          skipNextSyncRef.current = true;
+          setState((prev) => ({
+            ...prev,
+            users: prev.users.map((u) =>
+              u.id === userId
+                ? { ...u, mustChangePassword: true, failedLoginAttempts: 0, lockedUntil: null }
+                : u
+            ),
+            emailReceipts: [receipt, ...prev.emailReceipts],
+          }));
+          pushToast({
+            tone: "success",
+            title: t("Mot de passe réinitialisé"),
+            detail: receipt.delivered
+              ? t("Nouveaux identifiants envoyés par email à {email}.", { email: receipt.to })
+              : t("Nouveau mot de passe enregistré en base — consultez le reçu email."),
+          });
+          return { ok: true, message: t("Réinitialisé"), receipt };
+        } catch {
+          const msg = t("Erreur réseau lors de la réinitialisation.");
+          pushToast({ tone: "error", title: t("Erreur réseau"), detail: msg });
+          return { ok: false, message: msg };
+        }
+      }
+
       const target = state.users.find((u) => u.id === userId);
       if (!target) return { ok: false, message: t("Utilisateur introuvable.") };
       const nextPwd = generateSecurePassword(12);
@@ -1166,26 +1370,11 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
             : u
         ),
         emailReceipts: [receipt, ...prev.emailReceipts],
-        auditLogs: appendAudit(
-          prev,
-          currentUser,
-          "USER_PASSWORD_RESET_BY_ADMIN",
-          "User",
-          userId,
-          t("Mot de passe réinitialisé pour {email}", { email: target.email }),
-          "security"
-        ),
       }));
-      pushToast({
-        tone: "success",
-        title: t("Mot de passe réinitialisé"),
-        detail: receipt.delivered
-          ? t("Nouveaux identifiants envoyés par email à {email}.", { email: target.email })
-          : t("Nouveau mot de passe généré — consultez le reçu email."),
-      });
+      pushToast({ tone: "success", title: t("Mot de passe réinitialisé (Mode Test Dev)") });
       return { ok: true, message: t("Réinitialisé"), receipt };
     },
-    [currentUser, state.users, pushToast]
+    [dataMode, currentUser, state.users, pushToast]
   );
 
   const updateUserRole = useCallback(
@@ -2135,27 +2324,45 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resetCurrentWorkspace = useCallback(() => {
-    const fresh = dataMode === "production" ? buildNeutralProductionState() : buildDevSandboxState();
-    Promise.all(
-      fresh.users.map(async (u) => {
-        const defaultPwd =
-          u.email === DEFAULT_ADMIN_EMAIL ? DEFAULT_ADMIN_INITIAL_PASSWORD : DEFAULT_DEV_PASSWORD;
-        const { hash, salt } = await hashPasswordSalted(defaultPwd);
-        return { ...u, passwordHash: hash, passwordSalt: salt };
+    if (dataMode === "production") {
+      fetch("/api/workspace", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reset_workspace" }),
       })
-    ).then((securedUsers) => {
-      setState({ ...fresh, users: securedUsers });
-      try {
-        localStorage.removeItem(dataMode === "production" ? STORAGE_PROD_KEY : STORAGE_DEV_KEY);
-      } catch {
-        // ignore
-      }
-      pushToast({
-        tone: "info",
-        title: dataMode === "production" ? t("Base neutre réinitialisée") : t("Données de test réinitialisées"),
-      });
-    });
-  }, [dataMode, pushToast]);
+        .then((res) => {
+          if (res.ok) return loadWorkspaceFromServer();
+          return false;
+        })
+        .then((ok) => {
+          if (ok) {
+            pushToast({
+              tone: "info",
+              title: t("Base neutre réinitialisée"),
+              detail: t("Les comptes utilisateurs ont été conservés en sécurité."),
+            });
+          } else {
+            pushToast({
+              tone: "error",
+              title: t("Action réservée"),
+              detail: t("Seul le Super Administrateur peut réinitialiser la base."),
+            });
+          }
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    const fresh = buildDevSandboxState();
+    try {
+      sessionStorage.removeItem(STORAGE_DEV_KEY);
+    } catch {
+      // ignore
+    }
+    setState({ ...fresh, darkMode: state.darkMode });
+    pushToast({ tone: "info", title: t("Données de test réinitialisées") });
+  }, [dataMode, loadWorkspaceFromServer, state.darkMode, pushToast]);
 
   return (
     <KeyceLifeContext.Provider
@@ -2163,6 +2370,10 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
         ...state,
         dataMode,
         setDataMode,
+        canUseDevMode,
+        authLoading,
+        dbStatus,
+        refreshFromServer,
         currentUser,
         isOnline,
         simulatedOffline,

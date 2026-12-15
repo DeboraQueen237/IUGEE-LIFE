@@ -78,7 +78,7 @@ export interface EmailDispatchReceipt {
   subject: string;
   body: string;
   initialPassword: string;
-  deliveryMode: "resend" | "webhook" | "local_preview";
+  deliveryMode: "resend" | "smtp" | "webhook" | "local_preview";
   delivered: boolean;
   sentAt: string;
   isReset?: boolean;

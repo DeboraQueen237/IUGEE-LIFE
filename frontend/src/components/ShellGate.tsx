@@ -1,23 +1,39 @@
 "use client";
 
-import React from "react";
-import { usePathname } from "next/navigation";
+import React, { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { KeyceLogoMark } from "@/components/BrandSvgs";
 import { useKeyceLife } from "@/context/KeyceLifeContext";
 import { useI18n } from "@/i18n/I18nContext";
 
-/** The authentication screen is full-bleed (no sidebar); everything else uses the app shell. */
+/**
+ * Protects all application routes client-side (defense-in-depth alongside server middleware)
+ * and renders responsive toasts on /auth without clipping on mobile viewports.
+ */
 export function ShellGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "";
-  const { toasts, dismissToast } = useKeyceLife();
+  const router = useRouter();
+  const { isAuthenticated, authLoading, toasts, dismissToast } = useKeyceLife();
   const { t } = useI18n();
 
-  if (pathname.startsWith("/auth")) {
+  const isAuthRoute = pathname.startsWith("/auth");
+
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated && !isAuthRoute) {
+      router.replace("/auth");
+    }
+  }, [authLoading, isAuthenticated, isAuthRoute, router]);
+
+  if (isAuthRoute) {
     return (
       <>
         {children}
-        <div className="fixed bottom-5 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+        <div
+          aria-live="polite"
+          className="fixed bottom-4 inset-x-3 sm:inset-x-auto sm:right-5 sm:bottom-5 z-50 flex flex-col gap-2 sm:w-full sm:max-w-sm pointer-events-none"
+        >
           {toasts.map((toast) => (
             <div
               key={toast.id}
@@ -32,15 +48,19 @@ export function ShellGate({ children }: { children: React.ReactNode }) {
                   : "border-l-[#0891B2]"
               }`}
             >
-              <div className="space-y-0.5">
-                <p className="text-xs font-bold text-slate-900 dark:text-white">{toast.title}</p>
-                {toast.detail && <p className="text-xs text-slate-600 dark:text-slate-400">{toast.detail}</p>}
+              <div className="space-y-0.5 min-w-0">
+                <p className="text-xs font-bold text-slate-900 dark:text-white break-words">{toast.title}</p>
+                {toast.detail && (
+                  <p className="text-xs text-slate-600 dark:text-slate-400 break-words leading-relaxed">
+                    {toast.detail}
+                  </p>
+                )}
               </div>
               <button
                 type="button"
                 onClick={() => dismissToast(toast.id)}
                 aria-label={t("Fermer la notification")}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="text-slate-400 hover:text-slate-600 shrink-0 p-0.5 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -48,6 +68,17 @@ export function ShellGate({ children }: { children: React.ReactNode }) {
           ))}
         </div>
       </>
+    );
+  }
+
+  if (authLoading || !isAuthenticated) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[var(--surface-canvas)] px-4">
+        <KeyceLogoMark className="w-12 h-12 animate-pulse" />
+        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+          {t("Vérification de votre session KEYCE LIFE...")}
+        </p>
+      </div>
     );
   }
 

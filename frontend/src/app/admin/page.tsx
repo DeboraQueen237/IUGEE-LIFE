@@ -36,6 +36,9 @@ export default function AdminAuditPage() {
   const {
     dataMode,
     setDataMode,
+    canUseDevMode,
+    dbStatus,
+    refreshFromServer,
     currentUser,
     users,
     clubs,
@@ -179,10 +182,12 @@ export default function AdminAuditPage() {
     });
   };
 
-  const handleEditUser = (e: React.FormEvent) => {
+  const handleEditUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
-    const res = adminUpdateUser(editingUser.id, editForm);
+    setSubmitting(true);
+    const res = await adminUpdateUser(editingUser.id, editForm);
+    setSubmitting(false);
     if (res.ok) setEditingUser(null);
   };
 
@@ -570,60 +575,80 @@ export default function AdminAuditPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="surface-card rounded-3xl p-6 space-y-5">
             <div className="space-y-1">
-              <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                <Database className="w-5 h-5 text-[#6D28D9]" />
-                {t("Environnement de données (Production vs Test Dev)")}
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Database className="w-5 h-5 text-[#6D28D9]" />
+                  {t("Base de données PostgreSQL & Environnement")}
+                </h2>
+                <StatusBadge tone={dbStatus === "connected" ? "emerald" : "amber"}>
+                  {dbStatus === "connected" ? t("PostgreSQL connecté") : t("Base non connectée")}
+                </StatusBadge>
+              </div>
               <p className="text-xs text-slate-500 leading-relaxed">
                 {t(
-                  "Vos deux espaces sont strictement isolés. La Base Neutre de Production sert à saisir les vraies données de KEYCE ; le Mode Test Développeur conserve les données de démonstration pour vos essais."
+                  "Toutes les données de production (comptes, mots de passe, clubs, événements, finances, audit) sont stockées dans PostgreSQL et partagées en temps réel sur tous les appareils."
                 )}
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setDataMode("production")}
-                className={`rounded-2xl border p-4 text-left space-y-1.5 transition cursor-pointer ${
-                  dataMode === "production"
-                    ? "border-[#172554] bg-indigo-50/60 dark:bg-indigo-950/30 ring-2 ring-[#172554]/20"
-                    : "border-slate-200 dark:border-slate-800 hover:border-slate-300"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-slate-900 dark:text-white">
-                    {t("Base Neutre Production")}
-                  </span>
-                  {dataMode === "production" && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
-                </div>
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  {t("Zéro donnée fictive. Prête pour vos vrais clubs, étudiants, budgets et événements KEYCE.")}
-                </p>
-              </button>
+            {canUseDevMode && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setDataMode("production")}
+                  className={`rounded-2xl border p-4 text-left space-y-1.5 transition cursor-pointer ${
+                    dataMode === "production"
+                      ? "border-[#172554] bg-indigo-50/60 dark:bg-indigo-950/30 ring-2 ring-[#172554]/20"
+                      : "border-slate-200 dark:border-slate-800 hover:border-slate-300"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                      {t("Base PostgreSQL Production")}
+                    </span>
+                    {dataMode === "production" && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {t("Données réelles KEYCE synchronisées sur tous les appareils (PC & mobile).")}
+                  </p>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setDataMode("dev_test")}
-                className={`rounded-2xl border p-4 text-left space-y-1.5 transition cursor-pointer ${
-                  dataMode === "dev_test"
-                    ? "border-[#6D28D9] bg-violet-50/60 dark:bg-violet-950/30 ring-2 ring-[#6D28D9]/20"
-                    : "border-slate-200 dark:border-slate-800 hover:border-slate-300"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-slate-900 dark:text-white">
-                    {t("Mode Test Développeur")}
-                  </span>
-                  {dataMode === "dev_test" && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
-                </div>
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  {t("Jeu de test complet (7 rôles, 19 clubs, finances, presse) isolé de la production.")}
-                </p>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setDataMode("dev_test")}
+                  className={`rounded-2xl border p-4 text-left space-y-1.5 transition cursor-pointer ${
+                    dataMode === "dev_test"
+                      ? "border-[#6D28D9] bg-violet-50/60 dark:bg-violet-950/30 ring-2 ring-[#6D28D9]/20"
+                      : "border-slate-200 dark:border-slate-800 hover:border-slate-300"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                      {t("Mode Test Développeur (local)")}
+                    </span>
+                    {dataMode === "dev_test" && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {t("Réservé au Super Administrateur : sandbox locale uniquement, sans aucun impact sur la base publique.")}
+                  </p>
+                </button>
+              </div>
+            )}
 
             <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-2">
+              {dataMode === "production" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    refreshFromServer();
+                    pushToast({ tone: "info", title: t("Base synchronisée depuis PostgreSQL") });
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0891B2] px-4 py-2 text-xs font-bold cursor-pointer"
+                >
+                  <Database className="w-3.5 h-3.5 text-[#0891B2]" />
+                  {t("Synchroniser PostgreSQL")}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={exportBackupJson}
@@ -632,18 +657,20 @@ export default function AdminAuditPage() {
                 <Download className="w-3.5 h-3.5" />
                 {t("Exporter la base actuelle (JSON)")}
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm(t("Réinitialiser l'espace actuellement actif ?"))) {
-                    resetCurrentWorkspace();
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-amber-500 px-4 py-2 text-xs font-bold cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                {dataMode === "production" ? t("Vider la base neutre") : t("Réinitialiser le mode test")}
-              </button>
+              {canUseDevMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm(t("Réinitialiser les données clubs/événements de l'espace actif (les comptes utilisateurs sont conservés) ?"))) {
+                      resetCurrentWorkspace();
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-amber-500 px-4 py-2 text-xs font-bold cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  {dataMode === "production" ? t("Réinitialiser les données campus") : t("Réinitialiser le mode test")}
+                </button>
+              )}
             </div>
           </div>
 
@@ -656,7 +683,7 @@ export default function AdminAuditPage() {
                   {t("Emails d'identifiants envoyés ({n})", { n: emailReceipts.length })}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {t("Configurez RESEND_API_KEY (Vercel) ou EMAIL_HOST (Django) pour l'envoi SMTP réel.")}
+                  {t("Configurez RESEND_API_KEY ou SMTP_HOST / SMTP_USER / SMTP_PASS sur Vercel pour l'envoi automatique vers les boîtes email.")}
                 </p>
               </div>
             </div>

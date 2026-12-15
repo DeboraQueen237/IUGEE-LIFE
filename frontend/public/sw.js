@@ -1,10 +1,10 @@
 /* KEYCE LIFE Service Worker — Politique stricte de sécurité PWA (Section 11)
- * - Met en cache uniquement les ressources statiques publiques non sensibles.
- * - Ne met JAMAIS en cache les routes /api/, données financières, jetons ou documents privés.
+ * - Met en cache uniquement les actifs statiques publics (manifeste, icônes, bundles statiques).
+ * - Ne met JAMAIS en cache les navigations HTML authentifiées, routes /api/, finances, auth ou admin.
  */
 
-const CACHE_NAME = "keyce-life-public-v1";
-const PUBLIC_ASSETS = ["./", "./manifest.json", "./icons/icon-192.svg", "./icons/icon-512.svg"];
+const CACHE_NAME = "keyce-life-public-v2";
+const PUBLIC_ASSETS = ["/manifest.json", "/icons/icon-192.svg", "/icons/icon-512.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -25,16 +25,18 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
+  if (request.mode === "navigate") return;
 
   const url = new URL(request.url);
-  // Exclure strictement les routes privées, API, finances, authentification et exports
-  const forbiddenPaths = ["/api/", "/finance", "/audit", "/auth", "/admin"];
-  if (forbiddenPaths.some((p) => url.pathname.includes(p))) {
-    return;
-  }
-
-  // Ne mettre en cache que les ressources statiques publiques du même domaine
   if (url.origin !== self.location.origin) return;
+
+  const isPublicStatic =
+    url.pathname.startsWith("/icons/") ||
+    url.pathname.startsWith("/_next/static/") ||
+    url.pathname === "/manifest.json" ||
+    url.pathname === "/icon.svg";
+
+  if (!isPublicStatic) return;
 
   event.respondWith(
     fetch(request)

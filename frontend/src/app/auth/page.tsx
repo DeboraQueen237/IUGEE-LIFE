@@ -1,11 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowRight,
-  CheckCircle2,
-  Database,
   Eye,
   EyeOff,
   KeyRound,
@@ -19,37 +16,28 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import {
-  DEFAULT_ADMIN_EMAIL,
-  DEFAULT_ADMIN_INITIAL_PASSWORD,
-  useKeyceLife,
-} from "@/context/KeyceLifeContext";
+import { useKeyceLife } from "@/context/KeyceLifeContext";
 import { useI18n } from "@/i18n/I18nContext";
 import { CampusHeroBackdrop, KeyceLogoMark } from "@/components/BrandSvgs";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
-import { UserAvatar } from "@/components/UserAvatar";
 import { evaluatePasswordStrength } from "@/lib/security";
 
 export default function AuthPage() {
   const router = useRouter();
   const { t } = useI18n();
   const {
-    dataMode,
-    setDataMode,
-    users,
-    currentUser,
+    isAuthenticated,
+    authLoading,
+    dbStatus,
     loginWithCredentials,
     registerStudentAccount,
-    switchUser,
     darkMode,
     toggleDarkMode,
     pushToast,
   } = useKeyceLife();
 
   const [mode, setMode] = useState<"login" | "register">("login");
-  const [email, setEmail] = useState(
-    dataMode === "production" ? DEFAULT_ADMIN_EMAIL : "coordinatrice@keyce.cm"
-  );
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
@@ -64,6 +52,12 @@ export default function AuthPage() {
   });
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    if (!authLoading && isAuthenticated) {
+      router.replace("/");
+    }
+  }, [authLoading, isAuthenticated, router]);
+
   const regStrength = useMemo(() => evaluatePasswordStrength(regForm.password), [regForm.password]);
 
   const inputClass =
@@ -75,10 +69,10 @@ export default function AuthPage() {
     e.preventDefault();
     setError("");
     setSubmitting(true);
-    const res = await loginWithCredentials(email, password);
+    const res = await loginWithCredentials(email, password, remember);
     setSubmitting(false);
     if (res.ok) {
-      router.push(res.mustChangePassword ? "/profile" : "/");
+      router.replace(res.mustChangePassword ? "/profile" : "/");
     } else {
       setError(res.message);
     }
@@ -90,7 +84,7 @@ export default function AuthPage() {
     setSubmitting(true);
     const res = await registerStudentAccount(regForm);
     setSubmitting(false);
-    if (res.ok) router.push("/");
+    if (res.ok) router.replace("/");
     else setError(res.message);
   };
 
@@ -113,7 +107,7 @@ export default function AuthPage() {
   ];
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-[1.05fr_1fr] bg-[var(--surface-canvas)]">
+    <div className="min-h-screen grid lg:grid-cols-[1.05fr_1fr] bg-[var(--surface-canvas)] overflow-x-hidden">
       {/* Brand Panel */}
       <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden keyce-gradient-header text-white p-12 xl:p-16">
         <CampusHeroBackdrop />
@@ -161,14 +155,16 @@ export default function AuthPage() {
         </p>
       </aside>
 
-      {/* Auth Form Panel */}
-      <main className="relative flex flex-col px-5 sm:px-10 py-6 overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5 lg:invisible">
-            <KeyceLogoMark className="w-9 h-9" />
-            <span className="font-display font-extrabold text-lg text-[#172554] dark:text-white">KEYCE LIFE</span>
+      {/* Public Auth Form Panel — Zero internal or admin disclosures */}
+      <main className="relative flex flex-col px-4 sm:px-10 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] overflow-y-auto">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 lg:invisible min-w-0">
+            <KeyceLogoMark className="w-9 h-9 shrink-0" />
+            <span className="font-display font-extrabold text-lg text-[#172554] dark:text-white truncate">
+              KEYCE LIFE
+            </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <LanguageSwitcher />
             <button
               type="button"
@@ -181,7 +177,7 @@ export default function AuthPage() {
           </div>
         </div>
 
-        <div className="flex-1 flex items-center justify-center py-8">
+        <div className="flex-1 flex items-center justify-center py-8 sm:py-10">
           <div className="w-full max-w-md space-y-6">
             <div className="space-y-1.5">
               <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
@@ -193,6 +189,15 @@ export default function AuthPage() {
                   : t("Créez votre compte étudiant sécurisé en quelques secondes.")}
               </p>
             </div>
+
+            {dbStatus === "not_configured" && (
+              <div
+                role="alert"
+                className="rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/40 p-3.5 text-xs text-amber-800 dark:text-amber-200 leading-relaxed"
+              >
+                {t("La base de données PostgreSQL est en cours d'initialisation sur le serveur. Veuillez réessayer dans un instant ou contacter l'équipe technique.")}
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900" role="tablist">
               {(["login", "register"] as const).map((m) => (
@@ -217,7 +222,10 @@ export default function AuthPage() {
             </div>
 
             {error && (
-              <div role="alert" className="rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/40 p-3 text-xs font-medium text-rose-700 dark:text-rose-300">
+              <div
+                role="alert"
+                className="rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/40 p-3 text-xs font-medium text-rose-700 dark:text-rose-300"
+              >
                 {error}
               </div>
             )}
@@ -238,13 +246,14 @@ export default function AuthPage() {
                       autoComplete="username"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
+                      placeholder="prenom.nom@keyce.cm"
                       className={inputClass}
                     />
                   </span>
                 </label>
 
                 <label className="block space-y-1.5">
-                  <span className="flex items-center justify-between">
+                  <span className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Mot de passe")}</span>
                     <button
                       type="button"
@@ -252,7 +261,7 @@ export default function AuthPage() {
                         pushToast({
                           tone: "info",
                           title: t("Réinitialisation du mot de passe"),
-                          detail: t("Contactez le Super Administrateur pour recevoir un nouveau mot de passe temporaire par email."),
+                          detail: t("Contactez l'administration KEYCE pour recevoir un nouveau mot de passe temporaire par email."),
                         })
                       }
                       className="text-xs font-semibold text-[#6D28D9] dark:text-violet-400 hover:underline cursor-pointer"
@@ -299,7 +308,7 @@ export default function AuthPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#172554] hover:bg-[#6D28D9] text-white py-3 text-sm font-bold shadow-md transition cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#172554] hover:bg-[#6D28D9] disabled:opacity-60 text-white py-3 text-sm font-bold shadow-md transition cursor-pointer"
                 >
                   <KeyRound className="w-4 h-4" />
                   {submitting ? t("Vérification...") : t("Se connecter")}
@@ -307,37 +316,81 @@ export default function AuthPage() {
               </form>
             ) : (
               <form onSubmit={handleRegister} className="space-y-3.5">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="block space-y-1">
                     <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Prénom")} *</span>
-                    <input id="reg-first" name="firstName" required value={regForm.firstName} onChange={(e) => setRegForm({ ...regForm, firstName: e.target.value })} className={plainInputClass} />
+                    <input
+                      id="reg-first"
+                      name="firstName"
+                      required
+                      value={regForm.firstName}
+                      onChange={(e) => setRegForm({ ...regForm, firstName: e.target.value })}
+                      className={plainInputClass}
+                    />
                   </label>
                   <label className="block space-y-1">
                     <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Nom")} *</span>
-                    <input id="reg-last" name="lastName" required value={regForm.lastName} onChange={(e) => setRegForm({ ...regForm, lastName: e.target.value })} className={plainInputClass} />
+                    <input
+                      id="reg-last"
+                      name="lastName"
+                      required
+                      value={regForm.lastName}
+                      onChange={(e) => setRegForm({ ...regForm, lastName: e.target.value })}
+                      className={plainInputClass}
+                    />
                   </label>
                 </div>
                 <label className="block space-y-1">
                   <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Email KEYCE")} *</span>
-                  <input id="reg-email" name="email" type="email" required value={regForm.email} onChange={(e) => setRegForm({ ...regForm, email: e.target.value })} placeholder="prenom.nom@keyce.cm" className={plainInputClass} />
+                  <input
+                    id="reg-email"
+                    name="email"
+                    type="email"
+                    required
+                    value={regForm.email}
+                    onChange={(e) => setRegForm({ ...regForm, email: e.target.value })}
+                    placeholder="prenom.nom@keyce.cm"
+                    className={plainInputClass}
+                  />
                 </label>
                 <label className="block space-y-1">
                   <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Mot de passe")} *</span>
-                  <input id="reg-pwd" name="password" type="password" required value={regForm.password} onChange={(e) => setRegForm({ ...regForm, password: e.target.value })} placeholder={t("8+ caractères, majuscule, minuscule, chiffre")} className={plainInputClass} />
+                  <input
+                    id="reg-pwd"
+                    name="password"
+                    type="password"
+                    required
+                    value={regForm.password}
+                    onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
+                    placeholder={t("8+ caractères, majuscule, minuscule, chiffre")}
+                    className={plainInputClass}
+                  />
                   {regForm.password && (
                     <span className={`text-[11px] font-semibold ${regStrength.valid ? "text-emerald-600" : "text-amber-600"}`}>
                       {t("Robustesse :")} {regStrength.label}
                     </span>
                   )}
                 </label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="block space-y-1">
                     <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Filière")}</span>
-                    <input id="reg-programme" name="programme" value={regForm.programme} onChange={(e) => setRegForm({ ...regForm, programme: e.target.value })} className={plainInputClass} />
+                    <input
+                      id="reg-programme"
+                      name="programme"
+                      value={regForm.programme}
+                      onChange={(e) => setRegForm({ ...regForm, programme: e.target.value })}
+                      className={plainInputClass}
+                    />
                   </label>
                   <label className="block space-y-1">
                     <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Niveau")}</span>
-                    <select id="reg-level" name="niveau" value={regForm.niveau} onChange={(e) => setRegForm({ ...regForm, niveau: e.target.value })} className={plainInputClass}>
+                    <select
+                      id="reg-level"
+                      name="niveau"
+                      value={regForm.niveau}
+                      onChange={(e) => setRegForm({ ...regForm, niveau: e.target.value })}
+                      className={plainInputClass}
+                    >
                       {["L1", "L2", "L3", "M1", "M2"].map((l) => (
                         <option key={l} value={l}>{l}</option>
                       ))}
@@ -350,110 +403,14 @@ export default function AuthPage() {
                   className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0891B2] disabled:opacity-40 hover:bg-cyan-700 text-white py-3 text-sm font-bold shadow-md transition cursor-pointer"
                 >
                   <UserPlus className="w-4 h-4" />
-                  {t("Créer mon compte étudiant")}
+                  {submitting ? t("Création...") : t("Créer mon compte étudiant")}
                 </button>
               </form>
             )}
 
-            {/* Production Initial Admin Hint OR Dev Sandbox Quick Switcher */}
-            {dataMode === "production" ? (
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-700 dark:text-slate-200">
-                    {t("Première configuration administrateur")}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmail(DEFAULT_ADMIN_EMAIL);
-                      setPassword(DEFAULT_ADMIN_INITIAL_PASSWORD);
-                    }}
-                    className="text-[11px] font-bold text-[#0891B2] hover:underline cursor-pointer"
-                  >
-                    {t("Pré-remplir")}
-                  </button>
-                </div>
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  {t("Compte d'initialisation :")} <code className="font-mono-code">{DEFAULT_ADMIN_EMAIL}</code> /{" "}
-                  <code className="font-mono-code">{DEFAULT_ADMIN_INITIAL_PASSWORD}</code>{" "}
-                  {t("(à modifier immédiatement dans Mon Profil).")}
-                </p>
-                <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between">
-                  <span className="text-[11px] text-slate-400">{t("Base neutre active (données réelles)")}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDataMode("dev_test");
-                      setEmail("coordinatrice@keyce.cm");
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-[#6D28D9] cursor-pointer"
-                  >
-                    <Database className="w-3 h-3" />
-                    {t("Mode test développeur")}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="pt-2 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    {t("Mode Test Dev — Accès rapide 7 rôles")}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDataMode("production");
-                      setEmail(DEFAULT_ADMIN_EMAIL);
-                      setPassword("");
-                    }}
-                    className="text-[11px] font-bold text-[#0891B2] hover:underline cursor-pointer"
-                  >
-                    {t("Revenir en Base Neutre")}
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {users.map((u) => {
-                    const active = u.id === currentUser.id;
-                    return (
-                      <button
-                        key={u.id}
-                        type="button"
-                        onClick={() => {
-                          switchUser(u.id);
-                          router.push("/");
-                        }}
-                        className={`group flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition cursor-pointer ${
-                          active
-                            ? "border-[#6D28D9] bg-violet-50/70 dark:bg-violet-500/15"
-                            : "border-slate-200 dark:border-slate-800 hover:border-[#0891B2]"
-                        }`}
-                      >
-                        <UserAvatar
-                          firstName={u.firstName}
-                          lastName={u.lastName}
-                          initials={u.avatarInitials}
-                          avatarUrl={u.avatarUrl}
-                          avatarIsPublic={u.avatarIsPublic}
-                          accentColor={u.accentColor}
-                          size="xs"
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-xs font-bold text-slate-900 dark:text-white truncate">
-                            {u.firstName} {u.lastName}
-                          </span>
-                          <span className="block text-[11px] text-slate-500 truncate">{t(u.roleLabel)}</span>
-                        </span>
-                        {active ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                        ) : (
-                          <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-[#0891B2] shrink-0" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            <p className="text-center text-[11px] text-slate-400 pt-2">
+              KEYCE Informatique &amp; IA — {t("Accès sécurisé réservé aux membres du campus.")}
+            </p>
           </div>
         </div>
       </main>

@@ -57,6 +57,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const {
     dataMode,
     setDataMode,
+    canUseDevMode,
     currentUser,
     users,
     switchUser,
@@ -178,10 +179,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cmdQuery, navItems, clubs, lang]);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setAccountMenuOpen(false);
-    logout();
-    router.push("/auth");
+    await logout();
+    router.replace("/auth");
   };
 
   return (
@@ -260,7 +261,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {simulatedOffline ? t("Rétablir") : t("Tester offline")}
             </button>
           </div>
-          {dataMode === "dev_test" && (
+          {canUseDevMode && dataMode === "dev_test" && (
             <button
               type="button"
               onClick={() => setDataMode("production")}
@@ -342,7 +343,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 )}
               </button>
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl surface-card p-4 shadow-xl z-40">
+                <div className="fixed inset-x-3 top-18 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 rounded-2xl surface-card p-4 shadow-2xl z-40">
                   <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800">
                     <span className="text-sm font-bold text-slate-900 dark:text-white">{t("Notifications")}</span>
                     <button
@@ -408,7 +409,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
 
               {accountMenuOpen && (
-                <div className="absolute right-0 mt-2 w-72 rounded-2xl surface-card p-2.5 shadow-2xl z-40 space-y-1.5">
+                <div className="fixed inset-x-3 top-18 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-72 rounded-2xl surface-card p-2.5 shadow-2xl z-40 space-y-1.5">
                   <div className="px-2.5 py-2 border-b border-slate-100 dark:border-slate-800">
                     <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
                       {currentUser.firstName} {currentUser.lastName}
@@ -433,7 +434,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     {t("Mot de passe & Sécurité")}
                   </Link>
 
-                  {dataMode === "dev_test" && (
+                  {canUseDevMode && dataMode === "dev_test" && (
                     <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                       <p className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         {t("Test Dev — Changer de rôle")}
@@ -633,8 +634,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Toasts */}
-      <div className="fixed bottom-20 lg:bottom-5 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+      {/* Toasts — Fully responsive on mobile and desktop */}
+      <div
+        aria-live="polite"
+        className="fixed bottom-20 lg:bottom-5 inset-x-3 sm:inset-x-auto sm:right-5 z-50 flex flex-col gap-2 sm:w-full sm:max-w-sm pointer-events-none"
+      >
         {toasts.map((toast) => (
           <div
             key={toast.id}
@@ -649,11 +653,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             }`}
             role="status"
           >
-            <div className="space-y-0.5">
-              <p className="text-xs font-bold text-slate-900 dark:text-white">{toast.title}</p>
-              {toast.detail && <p className="text-xs text-slate-600 dark:text-slate-400">{toast.detail}</p>}
+            <div className="space-y-0.5 min-w-0">
+              <p className="text-xs font-bold text-slate-900 dark:text-white break-words">{toast.title}</p>
+              {toast.detail && (
+                <p className="text-xs text-slate-600 dark:text-slate-400 break-words leading-relaxed">
+                  {toast.detail}
+                </p>
+              )}
             </div>
-            <button type="button" onClick={() => dismissToast(toast.id)} className="text-slate-400 hover:text-slate-600 cursor-pointer" aria-label={t("Fermer la notification")}>
+            <button
+              type="button"
+              onClick={() => dismissToast(toast.id)}
+              className="text-slate-400 hover:text-slate-600 shrink-0 p-0.5 cursor-pointer"
+              aria-label={t("Fermer la notification")}
+            >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
