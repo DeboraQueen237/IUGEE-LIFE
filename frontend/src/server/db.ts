@@ -19,14 +19,22 @@ let poolInstance: Pool | null = null;
 let initPromise: Promise<void> | null = null;
 
 export function getPool(): Pool {
-  const url = getDatabaseUrl();
-  if (!url) {
+  const rawUrl = getDatabaseUrl();
+  if (!rawUrl) {
     throw new Error("DATABASE_NOT_CONFIGURED");
   }
   if (!poolInstance) {
-    const isLocal = url.includes("localhost") || url.includes("127.0.0.1");
+    const isLocal = rawUrl.includes("localhost") || rawUrl.includes("127.0.0.1");
+    let cleanUrl = rawUrl;
+    try {
+      const parsed = new URL(rawUrl);
+      parsed.searchParams.delete("sslmode");
+      cleanUrl = parsed.toString();
+    } catch {
+      // keep rawUrl if non-standard
+    }
     poolInstance = new Pool({
-      connectionString: url,
+      connectionString: cleanUrl,
       ssl: isLocal ? false : { rejectUnauthorized: false },
       max: 5,
       idleTimeoutMillis: 15000,
