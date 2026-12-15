@@ -1,10 +1,23 @@
 # KEYCE LIFE — Guide d'Utilisation et Protocole de Tests Manuels
 
-Ce guide vous permet de prendre en main la plateforme **KEYCE LIFE** et de valider chaque critère d'acceptation du cahier des charges (Section 12) ainsi que toutes les améliorations originales (Section 15).
+- **Application en ligne (Vercel)** : [https://keyce-life.vercel.app](https://keyce-life.vercel.app)
+- **Dépôt GitHub** : [https://github.com/DeboraQueen237/KEYCE-LIFE](https://github.com/DeboraQueen237/KEYCE-LIFE)
+
+Ce guide vous permet de prendre en main la plateforme **KEYCE LIFE** et de valider chaque critère d'acceptation du cahier des charges (Section 12), les fonctionnalités de sécurité et gestion utilisateurs/profils, ainsi que les améliorations originales (Section 15).
 
 ---
 
-## 1. Comptes de démonstration (7 rôles RBAC)
+## 0. Base Neutre de Production vs Mode Test Développeur
+
+Par défaut, **KEYCE LIFE** démarre en **Base Neutre de Production** (aucun club, événement, budget ou article fictif) afin de saisir directement les données réelles de KEYCE Informatique & IA :
+
+- **Compte d'initialisation Super Administrateur** : `admin@keyce.cm` / `KeyceAdmin!2026`
+- Dès la première connexion, un bandeau vous invite à modifier ce mot de passe dans **Mon Profil (`/profile`) > Sécurité**.
+- Pour effectuer les tests de recette avec les 19 clubs et les 7 rôles préremplis sans toucher à la base réelle, activez le **Mode Test Développeur** depuis `/auth` ou **Administration (`/admin`) > Base & Emails** (espace de stockage strictement isolé).
+
+---
+
+## 1. Comptes de démonstration (Mode Test Développeur — 7 rôles RBAC)
 
 Vous pouvez changer instantanément de rôle depuis le **sélecteur de profil** en haut à droite de l'en-tête ou via la page **Connexion / Comptes (`/auth`)**.
 
@@ -68,3 +81,10 @@ Mot de passe par défaut pour le backend Django après `seed_keyce_life` : `Keyc
 5. **Partenaires & Sponsor Corner (`/partners`)** : explorez les 9 pistes camerounaises et les besoins de sponsoring.
 6. **Palette rapide & Langue FR/EN** : appuyez sur `Ctrl + K` (ou `Cmd + K`) pour rechercher instantanément un club ou un module, basculez le **mode sombre / clair**, et cliquez sur le sélecteur **FR / EN** (en-tête, menu mobile ou page de connexion `/auth`) pour vérifier la traduction intégrale de la plateforme et des données.
 7. **Portail de connexion (`/auth`) & Journal d'audit (`/admin`)** : testez la connexion/inscription étudiant sur `/auth` (avec affichage/masquage du mot de passe), puis ouvrez `/admin` en tant que Coordinatrice ou Super Administrateur pour explorer les KPIs d'audit, les filtres par gravité (`Finances`, `Gouvernance`, `Sécurité`, `Activité`) et l'export CSV/JSON.
+
+### Scénario G — Gestion utilisateurs Admin, Email automatique, Photo publique & Sécurité
+1. Connectez-vous en **Base Neutre** avec `admin@keyce.cm` / `KeyceAdmin!2026`.
+2. Ouvrez **Administration (`/admin`) > Utilisateurs**, cliquez sur **Créer un utilisateur**, renseignez nom, email et rôle : vérifiez la génération automatique d'un mot de passe temporaire robuste et l'appel à `/api/send-credentials` (avec aperçu de l'email d'identifiants dans l'onglet **Base & Emails**, ou envoi réel dès que `RESEND_API_KEY` est défini sur Vercel).
+3. Testez la **modification** du profil/rôle d'un utilisateur, la **réinitialisation du mot de passe** (nouvel email automatique), ainsi que la **suspension / réactivation** de compte.
+4. Déconnectez-vous et connectez-vous avec le nouvel utilisateur : ouvrez **Mon Profil (`/profile`)**, téléversez une **photo de profil** (compressée automatiquement en carré 256×256), cochez **Rendre ma photo publique** (visible dans l'annuaire et pour les autres utilisateurs), complétez la biographie/téléphone/filière, puis modifiez le mot de passe temporaire dans l'onglet **Sécurité**.
+5. Testez la protection anti-brute-force sur `/auth` : après 5 tentatives de mot de passe erroné sur un compte, le compte est temporairement verrouillé (15 minutes) avec une trace dans le journal d'audit.

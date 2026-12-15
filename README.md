@@ -9,8 +9,9 @@ KEYCE LIFE est la plateforme numérique interne de **KEYCE CAMPUS LIFE**. Elle c
 
 ## Déploiement en ligne
 
-- **Hébergement recommandé (accessible Orange & MTN Cameroun)** : **Vercel** (Next.js SSR + route API `/api/send-credentials` + en-têtes HTTP de sécurité) — `vercel.json` préconfiguré.
+- **Application en ligne (Vercel — accessible Orange & MTN Cameroun)** : [https://keyce-life.vercel.app](https://keyce-life.vercel.app) (Next.js SSR + route API `/api/send-credentials` + en-têtes HTTP de sécurité `HSTS`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`).
 - **Dépôt GitHub** : `https://github.com/DeboraQueen237/KEYCE-LIFE`
+- **Envoi réel d'emails en production** : configurez `RESEND_API_KEY` et `EMAIL_FROM` (ou `SMTP_WEBHOOK_URL`) dans les variables d'environnement Vercel ; sans clé configurée, la plateforme génère un reçu transparent dans **Administration > Base & Emails** et permet de copier/envoyer les identifiants initiaux.
 
 ## Base Neutre de Production vs Mode Test Développeur
 
@@ -28,7 +29,7 @@ KEYCE-LIFE/
 ├── frontend/                 # Next.js 15 (App Router) + TypeScript + Tailwind CSS 4 + PWA
 │   ├── public/               # manifest.json, sw.js (cache public uniquement), icônes SVG
 │   └── src/
-│       ├── app/              # 12 routes métier (Dashboard, Clubs, Discovery, Events, Finance, Press, Partners, Expo, Talent Lab, Opportunities, Passport, Admin, Auth)
+│       ├── app/              # 14 routes métier + /api/send-credentials (Dashboard, Auth, Profile, Admin, Clubs, Discovery, Events, Finance, Press, Partners, Expo, Talent Lab, Opportunities, Passport)
 │       ├── components/       # Design system 100 % SVG (zéro emoji), AppShell responsive, QR SVG, graphiques
 │       ├── context/          # Moteur métier persistant + RBAC 7 rôles + garde-fou hors-ligne
 │       ├── lib/              # Règles métier vérifiées, données pilotes KEYCE, tests Vitest
@@ -39,7 +40,7 @@ KEYCE-LIFE/
 │   └── apps/                 # 11 applications métier : accounts, students, clubs, memberships, events, attendance, finance, professionals, communications, press, audit
 ├── docs/                     # Architecture technique & Guide d'utilisation et de tests
 ├── infra/                    # Dockerfiles (backend & frontend) & docker-compose.yml (PostgreSQL 16)
-└── .github/workflows/        # CI (tests Django + Next.js) & déploiement continu GitHub Pages
+└── .github/workflows/        # CI (tests Django + Next.js) — déploiement continu connecté à Vercel
 ```
 
 ---
