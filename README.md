@@ -7,16 +7,18 @@ KEYCE LIFE est la plateforme numérique interne de **KEYCE CAMPUS LIFE**. Elle c
 
 ---
 
-## Déploiement en ligne
+## Déploiement en ligne & Base de données PostgreSQL
 
-- **Application en ligne (Vercel — accessible Orange & MTN Cameroun)** : [https://keyce-life.vercel.app](https://keyce-life.vercel.app) (Next.js SSR + route API `/api/send-credentials` + en-têtes HTTP de sécurité `HSTS`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`).
+- **Application en ligne (Vercel — accessible Orange & MTN Cameroun)** : [https://keyce-life.vercel.app](https://keyce-life.vercel.app) (Next.js SSR + middleware d'authentification serveur + routes API PostgreSQL + en-têtes HTTP de sécurité `HSTS`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`).
+- **Base de données hébergée** : **PostgreSQL 17 (Supabase, région Paris `eu-west-3`)** connectée via pooler transactionnel IPv4 (`Supavisor`) avec rôle dédié à privilèges minimaux (`keyce_app`) et Row Level Security (RLS) activé sur toutes les tables (`kl_users`, `kl_sessions`, `kl_workspace`, `kl_audit_logs`, `kl_email_outbox`).
 - **Dépôt GitHub** : `https://github.com/DeboraQueen237/KEYCE-LIFE`
-- **Envoi réel d'emails en production** : configurez `RESEND_API_KEY` et `EMAIL_FROM` (ou `SMTP_WEBHOOK_URL`) dans les variables d'environnement Vercel ; sans clé configurée, la plateforme génère un reçu transparent dans **Administration > Base & Emails** et permet de copier/envoyer les identifiants initiaux.
+- **Envoi réel d'emails en production** : configurez `RESEND_API_KEY` + `EMAIL_FROM` ou `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` dans les variables d'environnement Vercel ; sans clé configurée, la plateforme génère un reçu transparent dans **Administration > Base & Emails** et permet de copier/envoyer les identifiants initiaux.
 
-## Base Neutre de Production vs Mode Test Développeur
+## Sécurité, Accès & Environnements
 
-- **Base Neutre (par défaut)** : démarre sans aucune donnée fictive afin de saisir directement les vrais comptes, clubs, budgets, événements et articles de KEYCE Informatique & IA. Compte d'initialisation Super Administrateur : `admin@keyce.cm` / `KeyceAdmin!2026` (à modifier immédiatement dans **Mon Profil > Sécurité**).
-- **Mode Test Développeur** : accessible dans **Administration > Base & Emails** (ou depuis `/auth`), stocké dans un espace strictement isolé pour tester la plateforme avec le jeu de 19 clubs et 7 rôles sans jamais affecter les données réelles.
+- **Redirection stricte vers `/auth`** : tout visiteur non authentifié est immédiatement redirigé vers la page de connexion `/auth` (aucune auto-connexion administrateur, aucune information interne exposée sur `/auth`). Sessions vérifiées par cookies `HttpOnly` en base PostgreSQL et mots de passe hachés côté serveur avec `scrypt` + sel aléatoire.
+- **Base Neutre de Production (PostgreSQL partagée)** : démarre sans donnée fictive pour saisir directement les vrais comptes, clubs, budgets, événements et articles de KEYCE Informatique & IA, synchronisés entre PC et téléphone.
+- **Mode Test Développeur (strictement réservé au Super Administrateur)** : uniquement accessible dans **Administration > Base & Emails** pour le rôle `super_admin`, exécuté en sandbox locale (`sessionStorage`) sans jamais affecter la base PostgreSQL publique.
 
 ---
 

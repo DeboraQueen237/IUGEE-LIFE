@@ -69,93 +69,100 @@ export const INITIAL_PRODUCTION_WORKSPACE = {
 async function runSchemaInit(): Promise<void> {
   const pool = getPool();
 
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS kl_users (
-      id TEXT PRIMARY KEY,
-      email TEXT UNIQUE NOT NULL,
-      password_hash TEXT NOT NULL,
-      first_name TEXT NOT NULL,
-      last_name TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'student',
-      role_label TEXT NOT NULL DEFAULT 'Étudiant',
-      programme TEXT NOT NULL DEFAULT '',
-      niveau TEXT NOT NULL DEFAULT '',
-      student_code TEXT NOT NULL DEFAULT '',
-      organization TEXT NOT NULL DEFAULT '',
-      bio TEXT NOT NULL DEFAULT '',
-      phone TEXT NOT NULL DEFAULT '',
-      avatar_url TEXT NOT NULL DEFAULT '',
-      avatar_is_public BOOLEAN NOT NULL DEFAULT TRUE,
-      avatar_initials TEXT NOT NULL DEFAULT 'KL',
-      accent_color TEXT NOT NULL DEFAULT '#0891B2',
-      managed_club_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-      must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
-      is_active BOOLEAN NOT NULL DEFAULT TRUE,
-      email_verified BOOLEAN NOT NULL DEFAULT TRUE,
-      failed_login_attempts INTEGER NOT NULL DEFAULT 0,
-      locked_until TIMESTAMPTZ,
-      preferred_lang TEXT NOT NULL DEFAULT 'fr',
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-  `);
+  // Check if managed tables already exist (e.g. Supabase migration with least-privilege role)
+  const tblCheck = await pool.query<{ exists: string | null }>(
+    `SELECT to_regclass('public.kl_users')::text AS exists`
+  );
 
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS kl_sessions (
-      token_hash TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES kl_users(id) ON DELETE CASCADE,
-      expires_at TIMESTAMPTZ NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-  `);
+  if (!tblCheck.rows[0]?.exists) {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS kl_users (
+        id TEXT PRIMARY KEY,
+        email TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        first_name TEXT NOT NULL,
+        last_name TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'student',
+        role_label TEXT NOT NULL DEFAULT 'Étudiant',
+        programme TEXT NOT NULL DEFAULT '',
+        niveau TEXT NOT NULL DEFAULT '',
+        student_code TEXT NOT NULL DEFAULT '',
+        organization TEXT NOT NULL DEFAULT '',
+        bio TEXT NOT NULL DEFAULT '',
+        phone TEXT NOT NULL DEFAULT '',
+        avatar_url TEXT NOT NULL DEFAULT '',
+        avatar_is_public BOOLEAN NOT NULL DEFAULT TRUE,
+        avatar_initials TEXT NOT NULL DEFAULT 'KL',
+        accent_color TEXT NOT NULL DEFAULT '#0891B2',
+        managed_club_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+        must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        email_verified BOOLEAN NOT NULL DEFAULT TRUE,
+        failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+        locked_until TIMESTAMPTZ,
+        preferred_lang TEXT NOT NULL DEFAULT 'fr',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
 
-  await pool.query(`
-    CREATE INDEX IF NOT EXISTS idx_kl_sessions_user_id ON kl_sessions(user_id);
-  `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS kl_sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES kl_users(id) ON DELETE CASCADE,
+        expires_at TIMESTAMPTZ NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
 
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS kl_workspace (
-      key TEXT PRIMARY KEY,
-      data JSONB NOT NULL,
-      version INTEGER NOT NULL DEFAULT 1,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-  `);
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_kl_sessions_user_id ON kl_sessions(user_id);
+    `);
 
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS kl_audit_logs (
-      id TEXT PRIMARY KEY,
-      timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      actor_id TEXT NOT NULL,
-      actor_name TEXT NOT NULL,
-      actor_role TEXT NOT NULL,
-      action TEXT NOT NULL,
-      entity_type TEXT NOT NULL,
-      entity_id TEXT NOT NULL,
-      summary TEXT NOT NULL,
-      severity TEXT NOT NULL DEFAULT 'info'
-    );
-  `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS kl_workspace (
+        key TEXT PRIMARY KEY,
+        data JSONB NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
 
-  await pool.query(`
-    CREATE INDEX IF NOT EXISTS idx_kl_audit_timestamp ON kl_audit_logs(timestamp DESC);
-  `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS kl_audit_logs (
+        id TEXT PRIMARY KEY,
+        timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        actor_id TEXT NOT NULL,
+        actor_name TEXT NOT NULL,
+        actor_role TEXT NOT NULL,
+        action TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        severity TEXT NOT NULL DEFAULT 'info'
+      );
+    `);
 
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS kl_email_outbox (
-      id TEXT PRIMARY KEY,
-      to_email TEXT NOT NULL,
-      recipient_name TEXT NOT NULL,
-      role_label TEXT NOT NULL DEFAULT '',
-      subject TEXT NOT NULL,
-      body TEXT NOT NULL,
-      initial_password TEXT NOT NULL DEFAULT '',
-      delivery_mode TEXT NOT NULL DEFAULT 'local_preview',
-      delivered BOOLEAN NOT NULL DEFAULT FALSE,
-      is_reset BOOLEAN NOT NULL DEFAULT FALSE,
-      sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-  `);
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_kl_audit_timestamp ON kl_audit_logs(timestamp DESC);
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS kl_email_outbox (
+        id TEXT PRIMARY KEY,
+        to_email TEXT NOT NULL,
+        recipient_name TEXT NOT NULL,
+        role_label TEXT NOT NULL DEFAULT '',
+        subject TEXT NOT NULL,
+        body TEXT NOT NULL,
+        initial_password TEXT NOT NULL DEFAULT '',
+        delivery_mode TEXT NOT NULL DEFAULT 'local_preview',
+        delivered BOOLEAN NOT NULL DEFAULT FALSE,
+        is_reset BOOLEAN NOT NULL DEFAULT FALSE,
+        sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+  }
 
   // Seed ONLY when the database has zero users (one-time bootstrap Super Admin)
   const countRes = await pool.query<{ count: string }>("SELECT COUNT(*)::text AS count FROM kl_users");
