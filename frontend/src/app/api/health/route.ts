@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ensureDatabaseReady, getPool, isDatabaseConfigured } from "@/server/db";
+import { getConfiguredEmailTransport } from "@/server/mailer";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,7 @@ export async function GET() {
       ok: true,
       database: "connected",
       engine: "postgresql",
+      emailTransport: getConfiguredEmailTransport(),
       usersCount: parseInt(usersRes.rows[0]?.count ?? "0", 10),
       serverTime: nowRes.rows[0]?.now,
     });

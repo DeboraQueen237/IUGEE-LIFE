@@ -17,6 +17,13 @@ export interface CredentialsEmailResult {
   body: string;
 }
 
+export function getConfiguredEmailTransport(): "resend" | "smtp" | "webhook" | "local_preview" {
+  if (process.env.RESEND_API_KEY) return "resend";
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) return "smtp";
+  if (process.env.SMTP_WEBHOOK_URL) return "webhook";
+  return "local_preview";
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -132,9 +139,9 @@ export async function sendCredentialsEmail(
   }
 
   // 2. Direct SMTP (Gmail App Password, Brevo, university SMTP, Mailgun, etc.)
-  const smtpHost = process.env.SMTP_HOST;
-  const smtpUser = process.env.SMTP_USER;
-  const smtpPass = process.env.SMTP_PASS;
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS?.trim();
   if (smtpHost && smtpUser && smtpPass) {
     try {
       const port = Number(process.env.SMTP_PORT || 587);
@@ -142,6 +149,10 @@ export async function sendCredentialsEmail(
         host: smtpHost,
         port,
         secure: port === 465,
+        requireTLS: port === 587,
+        connectionTimeout: 12000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
         auth: { user: smtpUser, pass: smtpPass },
       });
       await transporter.sendMail({
@@ -152,7 +163,8 @@ export async function sendCredentialsEmail(
         html: htmlBody,
       });
       return { delivered: true, deliveryMode: "smtp", subject, body: textBody };
-    } catch {
+    } catch (err) {
+      console.error("[KEYCE LIFE Mailer] SMTP delivery failed:", err instanceof Error ? err.message : err);
       // Fall through to webhook or preview
     }
   }
