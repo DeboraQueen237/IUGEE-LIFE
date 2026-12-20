@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUserRow } from "@/server/auth";
 import { sendCredentialsEmail } from "@/server/mailer";
+import { canManageUsers, normalizeRole } from "@/lib/rules";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,7 @@ interface CredentialsEmailBody {
 
 export async function POST(request: Request) {
   const actor = await getAuthenticatedUserRow();
-  if (!actor || (actor.role !== "super_admin" && actor.role !== "bde_president")) {
+  if (!actor || !canManageUsers(normalizeRole(actor.role))) {
     return NextResponse.json(
       { error: "Authentification administrateur requise." },
       { status: 401 }
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
     const origin =
       request.headers.get("origin") ||
       process.env.NEXT_PUBLIC_APP_URL ||
-      "https://keyce-life.vercel.app";
+      "https://iugee-life.vercel.app";
     const loginUrl = payload.loginUrl || `${origin}/auth`;
 
     if (!to || !to.includes("@") || !initialPassword) {

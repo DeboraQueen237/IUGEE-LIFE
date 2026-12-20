@@ -16,6 +16,7 @@ import { en_admin } from "./en/admin";
 import { en_auth } from "./en/auth";
 import { en_seed } from "./en/seed";
 import { en_profile } from "./en/profile";
+import { en_iugee } from "./en/iugee";
 
 export const EN: Record<string, string> = {
   ...en_common,
@@ -36,5 +37,6 @@ export const EN: Record<string, string> = {
   ...en_auth,
   ...en_seed,
   ...en_profile,
+  ...en_iugee,
 };
 

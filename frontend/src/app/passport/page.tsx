@@ -9,25 +9,28 @@ import {
   QrCode,
   RefreshCw,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
-import { useKeyceLife } from "@/context/KeyceLifeContext";
+import { useIugeeLife } from "@/context/KeyceLifeContext";
 import { useI18n } from "@/i18n/I18nContext";
-import { CampusHeroBackdrop, KeyceLogoMark, SvgQrCode } from "@/components/BrandSvgs";
-import { PageHeader, StatusBadge } from "@/components/UiPrimitives";
+import { CampusHeroBackdrop, IugeeLogoMark, SvgQrCode } from "@/components/BrandSvgs";
+import { EmptyStateCard, PageHeader, StatusBadge } from "@/components/UiPrimitives";
 import { generateOpaqueQrToken } from "@/lib/rules";
 
 export default function PassportPage() {
   const { t } = useI18n();
   const {
     currentUser,
+    clubs,
     talentPassport,
     memberships,
     addPassportSkill,
+    removePassportSkill,
     addPassportProject,
     pushToast,
-  } = useKeyceLife();
+  } = useIugeeLife();
 
-  const [campusToken, setCampusToken] = useState("KL-PASS-KEYC-2026-PASS-SAFE");
+  const [campusToken, setCampusToken] = useState("IL-PASS-IUGE-2026-PASS-SAFE");
 
   useEffect(() => {
     setCampusToken(generateOpaqueQrToken("PASS"));
@@ -35,10 +38,11 @@ export default function PassportPage() {
 
   const [skillInput, setSkillInput] = useState("");
   const [projTitle, setProjTitle] = useState("");
-  const [projClub] = useState("AI LAB");
+  const [projClub, setProjClub] = useState("");
   const [projRole, setProjRole] = useState("");
 
   const myMemberships = memberships.filter((m) => m.studentId === currentUser.id);
+  const selectedClubName = projClub || clubs[0]?.name || "IUGEE LIFE";
 
   const rotateToken = () => {
     setCampusToken(generateOpaqueQrToken("PASS"));
@@ -55,13 +59,13 @@ export default function PassportPage() {
         eyebrow={t("Reconnaissance & Accès Campus sans PII")}
         title={t("Talent Passport & QR Campus Pass")}
         subtitle={t(
-          "Valorisez vos compétences, rôles associatifs, projets vérifiés et badges objectifs, tout en disposant de votre pass QR rotatif respectueux de votre vie privée."
+          "Valorisez vos compétences, rôles associatifs, projets vérifiés et badges objectifs à travers toutes les écoles IUGEE, avec un pass QR rotatif respectueux de votre vie privée."
         )}
         actions={
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#172554] hover:bg-[#6D28D9] text-white px-4 py-2 text-xs font-bold cursor-pointer no-print"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#0F2744] hover:bg-[#0D9488] text-white px-4 py-2 text-xs font-bold cursor-pointer no-print transition-colors"
           >
             <Printer className="w-4 h-4" />
             {t("Imprimer mon attestation d'engagement")}
@@ -71,17 +75,19 @@ export default function PassportPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-5 space-y-5">
-          <div className="relative overflow-hidden rounded-3xl keyce-gradient-header p-6 text-white shadow-xl space-y-5">
+          <div className="relative overflow-hidden rounded-3xl iugee-gradient-header p-6 text-white shadow-xl space-y-5">
             <CampusHeroBackdrop />
-            <div className="relative z-10 flex items-center justify-between">
+            <div className="relative z-10 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <KeyceLogoMark className="w-9 h-9" />
+                <IugeeLogoMark className="w-9 h-9" />
                 <div>
                   <p className="text-xs font-extrabold tracking-wide">QR CAMPUS PASS</p>
-                  <p className="text-[10px] text-cyan-200 uppercase tracking-widest">KEYCE Informatique &amp; IA</p>
+                  <p className="text-[10px] text-teal-200 uppercase tracking-widest">
+                    {currentUser.schoolName || t("IUGEE Yaoundé • Inter-Écoles")}
+                  </p>
                 </div>
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 border border-emerald-300/40 px-2.5 py-1 text-[10px] font-bold text-emerald-200">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 border border-emerald-300/40 px-2.5 py-1 text-[10px] font-bold text-emerald-200 shrink-0">
                 <ShieldCheck className="w-3 h-3" /> {t("Zéro PII")}
               </span>
             </div>
@@ -92,23 +98,23 @@ export default function PassportPage() {
                 <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
                   {t("Jeton opaque temporaire")}
                 </p>
-                <p className="text-xs font-mono-code font-bold text-[#172554]">{campusToken}</p>
+                <p className="text-xs font-mono-code font-bold text-[#0F2744] break-all">{campusToken}</p>
               </div>
             </div>
 
             <div className="relative z-10 flex items-center justify-between gap-2 text-xs">
-              <div>
-                <p className="font-extrabold text-sm">
+              <div className="min-w-0">
+                <p className="font-extrabold text-sm truncate">
                   {currentUser.firstName} {currentUser.lastName}
                 </p>
-                <p className="text-indigo-200 text-[11px]">
+                <p className="text-teal-100 text-[11px] truncate">
                   {t(currentUser.roleLabel)} {currentUser.studentCode ? `• ${currentUser.studentCode}` : ""}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={rotateToken}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 px-3 py-2 text-xs font-bold cursor-pointer no-print"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 px-3 py-2 text-xs font-bold cursor-pointer no-print shrink-0"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 {t("Régénérer")}
@@ -118,7 +124,7 @@ export default function PassportPage() {
 
           <div className="surface-card rounded-2xl p-5 space-y-2">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-              <QrCode className="w-4 h-4 text-[#0891B2]" />
+              <QrCode className="w-4 h-4 text-[#0D9488]" />
               {t("Garantie de confidentialité QR")}
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -132,35 +138,35 @@ export default function PassportPage() {
         <div className="lg:col-span-7 space-y-5">
           <div className="surface-card rounded-2xl p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-[#6D28D9]">
+              <div className="min-w-0">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#0D9488]">
                   {t("Attestation Talent Passport")}
                 </p>
                 <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
                   {currentUser.firstName} {currentUser.lastName}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {currentUser.id === "u-student"
+                  {talentPassport.studentId === currentUser.id && talentPassport.headline
                     ? t(talentPassport.headline)
-                    : `${t(currentUser.roleLabel)} • ${t(currentUser.programme || currentUser.organization || "KEYCE CAMPUS LIFE")}`}
+                    : `${t(currentUser.roleLabel)} • ${currentUser.schoolName || currentUser.programme || currentUser.organization || t("IUGEE LIFE")}`}
                 </p>
               </div>
-              <div className="flex gap-3 text-center">
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-900 px-3.5 py-2">
-                  <div className="text-lg font-extrabold font-mono-code text-[#6D28D9] dark:text-violet-400">
+              <div className="flex gap-2.5 text-center">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900 px-3.5 py-2 border border-slate-100 dark:border-slate-800">
+                  <div className="text-lg font-extrabold font-mono-code text-[#0F2744] dark:text-teal-300">
                     {talentPassport.hoursLogged}h
                   </div>
                   <div className="text-[10px] uppercase text-slate-500 font-semibold">{t("Engagement")}</div>
                 </div>
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-900 px-3.5 py-2">
-                  <div className="text-lg font-extrabold font-mono-code text-[#0891B2]">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900 px-3.5 py-2 border border-slate-100 dark:border-slate-800">
+                  <div className="text-lg font-extrabold font-mono-code text-[#0D9488]">
                     {talentPassport.workshopsCompleted}
                   </div>
                   <div className="text-[10px] uppercase text-slate-500 font-semibold">{t("Ateliers")}</div>
                 </div>
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-900 px-3.5 py-2">
-                  <div className="text-lg font-extrabold font-mono-code text-emerald-600">
-                    {myMemberships.length || 3}
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900 px-3.5 py-2 border border-slate-100 dark:border-slate-800">
+                  <div className="text-lg font-extrabold font-mono-code text-[#D97706]">
+                    {myMemberships.length}
                   </div>
                   <div className="text-[10px] uppercase text-slate-500 font-semibold">{t("Clubs")}</div>
                 </div>
@@ -171,11 +177,30 @@ export default function PassportPage() {
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
                 {t("Compétences déclarées & pratiquées")}
               </h3>
-              <div className="flex flex-wrap gap-2">
-                {talentPassport.skills.map((s) => (
-                  <StatusBadge key={s} tone="navy">{t(s)}</StatusBadge>
-                ))}
-              </div>
+              {talentPassport.skills.length === 0 ? (
+                <p className="text-xs text-slate-400 italic">
+                  {t("Aucune compétence ajoutée pour le moment. Commencez ci-dessous.")}
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {talentPassport.skills.map((s) => (
+                    <span
+                      key={s}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#0F2744]/10 dark:bg-slate-200/15 text-[#0F2744] dark:text-slate-100 border border-[#0F2744]/20 dark:border-slate-500/30 px-2.5 py-1 text-xs font-semibold"
+                    >
+                      {t(s)}
+                      <button
+                        type="button"
+                        onClick={() => removePassportSkill(s)}
+                        aria-label={t("Retirer la compétence")}
+                        className="text-slate-400 hover:text-rose-500 cursor-pointer no-print"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -189,12 +214,12 @@ export default function PassportPage() {
                   name="skill"
                   value={skillInput}
                   onChange={(e) => setSkillInput(e.target.value)}
-                  placeholder={t("Ajouter une compétence (ex : Docker, Figma, SQL)...")}
+                  placeholder={t("Ajouter une compétence (ex : Art oratoire, Python, Design, Organisation)...")}
                   className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-1.5 text-xs"
                 />
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#0891B2] text-white px-3 py-1.5 text-xs font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#0D9488] hover:bg-teal-700 text-white px-3 py-1.5 text-xs font-bold cursor-pointer shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" /> {t("Ajouter")}
                 </button>
@@ -204,50 +229,64 @@ export default function PassportPage() {
 
           <div className="surface-card rounded-2xl p-6 space-y-3">
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-              <Award className="w-4 h-4 text-amber-500" />
+              <Award className="w-4 h-4 text-[#D97706]" />
               {t("Badges de reconnaissance vérifiés (critères objectifs)")}
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {talentPassport.badges.map((b) => (
-                <div key={b.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5 bg-slate-50/70 dark:bg-slate-900/50">
-                  <StatusBadge tone={b.tier}>{t(b.title)}</StatusBadge>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">{t(b.criteria)}</p>
-                  <p className="text-[10px] font-mono-code text-slate-400">
-                    {t("Attribué le {date}", { date: b.awardedAt })}
-                  </p>
-                </div>
-              ))}
-            </div>
+            {talentPassport.badges.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                {t("Les badges officiels sont attribués automatiquement selon des critères objectifs (participation, ateliers animés, responsabilités associatives).")}
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {talentPassport.badges.map((b) => (
+                  <div key={b.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5 bg-slate-50/70 dark:bg-slate-900/50">
+                    <StatusBadge tone={b.tier}>{t(b.title)}</StatusBadge>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">{t(b.criteria)}</p>
+                    <p className="text-[10px] font-mono-code text-slate-400">
+                      {t("Attribué le {date}", { date: b.awardedAt })}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="surface-card rounded-2xl p-6 space-y-4">
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
               {t("Projets & réalisations associatives")}
             </h3>
-            <div className="space-y-2.5">
-              {talentPassport.projects.map((p) => (
-                <div key={p.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5">
-                  <div>
-                    <p className="text-xs font-extrabold text-slate-900 dark:text-white">{t(p.title)}</p>
-                    <p className="text-[11px] text-slate-500">
-                      {p.clubName} • {t(p.role)} • {t(p.date)}
-                    </p>
+            {talentPassport.projects.length === 0 ? (
+              <EmptyStateCard
+                icon={<Award className="w-6 h-6" />}
+                title={t("Aucune réalisation enregistrée")}
+                description={t("Ajoutez vos projets inter-écoles, ateliers, prototypes ou actions citoyennes pour bâtir votre portfolio.")}
+              />
+            ) : (
+              <div className="space-y-2.5">
+                {talentPassport.projects.map((p) => (
+                  <div key={p.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5">
+                    <div>
+                      <p className="text-xs font-extrabold text-slate-900 dark:text-white">{t(p.title)}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {p.clubName} • {t(p.role)} • {t(p.date)}
+                      </p>
+                    </div>
+                    <StatusBadge tone={p.verified ? "emerald" : "amber"}>
+                      <CheckCircle2 className="w-3 h-3" /> {p.verified ? t("Vérifié") : t("Déclaré")}
+                    </StatusBadge>
                   </div>
-                  <StatusBadge tone={p.verified ? "emerald" : "amber"}>
-                    <CheckCircle2 className="w-3 h-3" /> {p.verified ? t("Vérifié") : t("Déclaré")}
-                  </StatusBadge>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
 
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                addPassportProject(projTitle, projClub, projRole);
+                addPassportProject(projTitle, selectedClubName, projRole);
                 setProjTitle("");
                 setProjRole("");
               }}
-              className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 no-print"
+              className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 no-print"
             >
               <input
                 id="passport-proj-title"
@@ -255,21 +294,41 @@ export default function PassportPage() {
                 required
                 value={projTitle}
                 onChange={(e) => setProjTitle(e.target.value)}
-                placeholder={t("Titre du projet ou atelier *")}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs"
+                placeholder={t("Titre du projet *")}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs sm:col-span-2"
               />
+              {clubs.length > 0 ? (
+                <select
+                  aria-label={t("Club associé")}
+                  value={selectedClubName}
+                  onChange={(e) => setProjClub(e.target.value)}
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs"
+                >
+                  {clubs.map((c) => (
+                    <option key={c.id} value={c.name}>{c.name}</option>
+                  ))}
+                  <option value="IUGEE LIFE">IUGEE LIFE</option>
+                </select>
+              ) : (
+                <input
+                  value={projClub}
+                  onChange={(e) => setProjClub(e.target.value)}
+                  placeholder={t("Club / École")}
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs"
+                />
+              )}
               <input
                 id="passport-proj-role"
                 name="projectRole"
                 required
                 value={projRole}
                 onChange={(e) => setProjRole(e.target.value)}
-                placeholder={t("Votre rôle (ex : Lead dev)")}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs"
+                placeholder={t("Votre rôle *")}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs sm:col-span-3"
               />
               <button
                 type="submit"
-                className="rounded-xl bg-[#6D28D9] hover:bg-violet-700 text-white px-3 py-2 text-xs font-bold cursor-pointer"
+                className="rounded-xl bg-[#0F2744] hover:bg-[#0D9488] text-white px-3 py-2 text-xs font-bold cursor-pointer transition-colors"
               >
                 {t("Ajouter au portfolio")}
               </button>

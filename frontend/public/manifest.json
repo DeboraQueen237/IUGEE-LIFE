@@ -1,12 +1,12 @@
 {
-  "name": "KEYCE LIFE — Vie Associative KEYCE Informatique & IA",
-  "short_name": "KEYCE LIFE",
-  "description": "Plateforme PWA de gestion de la vie associative, clubs, événements, QR Campus Pass, finances transparentes et KEYCE PRESS.",
+  "name": "IUGEE LIFE — Vie Associative Inter-Écoles (Yaoundé)",
+  "short_name": "IUGEE LIFE",
+  "description": "Plateforme PWA inter-écoles IUGEE : clubs, loisirs, créativité, académique, impact, présence QR sans PII, finances transparentes et IUGEE PRESS / WHISPERS.",
   "start_url": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#172554",
-  "theme_color": "#172554",
+  "background_color": "#0F2744",
+  "theme_color": "#0F2744",
   "lang": "fr",
   "categories": ["education", "productivity", "social"],
   "icons": [

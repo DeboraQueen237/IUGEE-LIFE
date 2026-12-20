@@ -1,19 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="fav-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#172554"/>
-      <stop offset="60%" stop-color="#4C1D95"/>
-      <stop offset="100%" stop-color="#6D28D9"/>
+    <linearGradient id="il-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F2744"/>
+      <stop offset="65%" stop-color="#153B5E"/>
+      <stop offset="100%" stop-color="#0D6E6E"/>
     </linearGradient>
-    <linearGradient id="fav-accent" x1="12" y1="12" x2="52" y2="52" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#38BDF8"/>
-      <stop offset="55%" stop-color="#0891B2"/>
-      <stop offset="100%" stop-color="#F59E0B"/>
+    <linearGradient id="il-ring" x1="10" y1="10" x2="54" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="55%" stop-color="#14B8A6"/>
+      <stop offset="100%" stop-color="#E5A93C"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="16" fill="url(#fav-bg)"/>
-  <path d="M32 9L52 20.5V43.5L32 55L12 43.5V20.5L32 9Z" stroke="url(#fav-accent)" stroke-width="2.5" fill="rgba(255,255,255,0.04)"/>
-  <path d="M22.5 19.5V44.5" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round"/>
-  <path d="M41.5 19.5L26 32L42 44.5" stroke="url(#fav-accent)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="44" cy="19.5" r="3" fill="#F59E0B"/>
+  <rect width="64" height="64" rx="16" fill="url(#il-bg)"/>
+  <path d="M32 9L52 20.5V43.5L32 55L12 43.5V20.5L32 9Z" stroke="url(#il-ring)" stroke-width="2.4" fill="rgba(255,255,255,0.05)"/>
+  <rect x="21" y="21" width="4.8" height="22" rx="2.4" fill="#FFFFFF"/>
+  <path d="M33 21V40.6H44" stroke="#5EEAD4" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="23.4" cy="15.6" r="2.6" fill="#E5A93C"/>
+  <circle cx="43.5" cy="21" r="2.8" fill="#E5A93C"/>
 </svg>

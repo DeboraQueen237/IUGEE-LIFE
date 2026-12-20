@@ -1,15 +1,9 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const SESSION_COOKIE_NAME = "kl_session";
+const SESSION_COOKIES = ["il_session", "kl_session"];
 
-const PUBLIC_PATHS = [
-  "/auth",
-  "/manifest.json",
-  "/sw.js",
-  "/icon.svg",
-  "/favicon.ico",
-];
+const PUBLIC_PATHS = ["/auth", "/manifest.json", "/sw.js", "/icon.svg", "/favicon.ico"];
 
 function isPublicPath(pathname: string): boolean {
   if (
@@ -29,8 +23,8 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const sessionCookie = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  if (!sessionCookie) {
+  const hasSession = SESSION_COOKIES.some((name) => Boolean(request.cookies.get(name)?.value));
+  if (!hasSession) {
     const loginUrl = new URL("/auth", request.url);
     return NextResponse.redirect(loginUrl);
   }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUserRow, insertAuditLog } from "@/server/auth";
 import { ensureDatabaseReady, getPool } from "@/server/db";
+import { normalizeRole } from "@/lib/rules";
 import {
   hashPasswordServer,
   validatePasswordStrengthServer,
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
     await insertAuditLog({
       actorId: actor.id,
       actorName: `${actor.first_name} ${actor.last_name}`,
-      actorRole: actor.role,
+      actorRole: normalizeRole(actor.role),
       action: "PASSWORD_CHANGED",
       entityType: "User",
       entityId: actor.id,

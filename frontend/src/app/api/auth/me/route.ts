@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUserRow, mapUserRow } from "@/server/auth";
 import { isDatabaseConfigured } from "@/server/db";
+import { normalizeRole } from "@/lib/rules";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,6 @@ export async function GET() {
   return NextResponse.json({
     authenticated: true,
     databaseConfigured: true,
-    user: mapUserRow(userRow, { id: userRow.id, role: userRow.role }),
+    user: mapUserRow(userRow, { id: userRow.id, role: normalizeRole(userRow.role) }),
   });
 }

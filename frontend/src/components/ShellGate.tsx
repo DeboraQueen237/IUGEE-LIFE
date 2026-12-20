@@ -4,18 +4,18 @@ import React, { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { KeyceLogoMark } from "@/components/BrandSvgs";
-import { useKeyceLife } from "@/context/KeyceLifeContext";
+import { IugeeLogoMark } from "@/components/BrandSvgs";
+import { useIugeeLife } from "@/context/KeyceLifeContext";
 import { useI18n } from "@/i18n/I18nContext";
 
 /**
  * Protects all application routes client-side (defense-in-depth alongside server middleware)
- * and renders responsive toasts on /auth without clipping on mobile viewports.
+ * and displays responsive mobile-safe toast notifications on /auth.
  */
 export function ShellGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "";
   const router = useRouter();
-  const { isAuthenticated, authLoading, toasts, dismissToast } = useKeyceLife();
+  const { isAuthenticated, authLoading, toasts, dismissToast } = useIugeeLife();
   const { t } = useI18n();
 
   const isAuthRoute = pathname.startsWith("/auth");
@@ -45,7 +45,7 @@ export function ShellGate({ children }: { children: React.ReactNode }) {
                   ? "border-l-rose-500"
                   : toast.tone === "warning"
                   ? "border-l-amber-500"
-                  : "border-l-[#0891B2]"
+                  : "border-l-[#0D9488]"
               }`}
             >
               <div className="space-y-0.5 min-w-0">
@@ -74,9 +74,9 @@ export function ShellGate({ children }: { children: React.ReactNode }) {
   if (authLoading || !isAuthenticated) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[var(--surface-canvas)] px-4">
-        <KeyceLogoMark className="w-12 h-12 animate-pulse" />
+        <IugeeLogoMark className="w-12 h-12 animate-pulse" />
         <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-          {t("Vérification de votre session KEYCE LIFE...")}
+          {t("Vérification de votre session IUGEE LIFE...")}
         </p>
       </div>
     );

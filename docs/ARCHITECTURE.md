@@ -1,40 +1,68 @@
-# KEYCE LIFE — Architecture Technique & Sécurité
+# IUGEE LIFE — Architecture Technique, Base de Données & Sécurité
 
 ## 1. Vue d'ensemble
 
-KEYCE LIFE suit une architecture découplée en deux couches principales conforme au cahier des charges technique :
+**IUGEE LIFE** repose sur une architecture Next.js 15 App Router sécurisée, déployée sur Vercel avec base de données **PostgreSQL 17 (Supabase, `eu-west-3`)** et envoi transactionnel **SMTP Gmail**, complétée par un backend Django 5 / DRF conservé pour les intégrations API et la CI.
 
-```
-Navigateur / PWA (Next.js 15 + TypeScript + Tailwind CSS)
+```text
+Navigateur / PWA Mobile-First (Next.js 15 + TypeScript + Tailwind CSS 4)
         |
-        | HTTPS REST API (JSON + OpenAPI 3 / Swagger)
+        | HTTPS + Middleware serveur (/auth redirect HTTP 307) + Cookie HttpOnly (il_session)
         v
-Backend métier (Python + Django 5 + Django REST Framework)
+Routes API Next.js (/api/*) — Validation RBAC serveur + Audit append-only
         |
-        +--> PostgreSQL 16 (données relationnelles, DecimalField, transactions ACID)
-        +--> Stockage objet privé (S3 compatible pour justificatifs et médias)
-        +--> Service email transactionnel (vérification, notifications, reçus)
-        +--> Journal d'audit immuable (AuditLog)
+        +--> PostgreSQL 17 Supabase (pooler Supavisor IPv4, rôle keyce_app, RLS actif sur 11 tables)
+        +--> Gmail SMTP STARTTLS (port 587 — identifiants initiaux & réinitialisations)
+        +--> Journal d'audit immuable (kl_audit_logs)
 ```
 
-## 2. Séparation des responsabilités et RBAC (7 rôles)
+---
+
+## 2. Schéma PostgreSQL hébergé (Supabase `eu-west-3`)
+
+Toutes les tables ont **Row Level Security (RLS)** activé, les droits `anon` et `authenticated` sont révoqués, et seul le rôle applicatif `keyce_app` dispose des politiques DML nécessaires (`get_advisors`: 0 alerte sécurité).
+
+### Tables historiques préservées
+- `kl_users` — Comptes réels (enrichie de `school_id`, `school_name`, `consent_version`, `last_login_at`).
+- `kl_sessions` — Sessions serveur persistées entre PC et téléphone (`HttpOnly`, expiration et révocation).
+- `kl_workspace` — État structuré neutre (clubs, adhésions, activités, budgets, dépenses, grand livre, équipements, tâches, annonces, enquêtes, presse, partenaires, sponsors, opportunités, impact wall, stands EXPO).
+- `kl_audit_logs` — Journal d'audit append-only de toutes les actions sensibles.
+- `kl_email_outbox` — Historique des envois et reçus d'identifiants.
+
+### Nouvelles tables IUGEE LIFE
+- `il_schools` — Écoles du groupe IUGEE à Yaoundé (dont KEYCE Informatique & IA).
+- `il_justifications` — Justificatifs d'absence confidentiels (notes et pièces privées filtrées côté serveur pour les responsables de club).
+- `il_disciplinary_cases` — Dossiers disciplinaires ouverts **manuellement** après vérification humaine (zéro sanction automatique).
+- `il_whisper_reports` — Signalements et demandes de retrait **IUGEE WHISPERS**.
+- `il_consents` — Consentements révocables horodatés (`privacy`, `image_rights`, `whispers_charter`, `club_charter`).
+- `il_qr_sessions` — Sessions de pointage QR temporaires (15 minutes) avec jetons opaques sans PII.
+
+---
+
+## 3. Matrice RBAC (10 rôles)
 
 | Rôle | Code | Périmètre principal | Garde-fous serveur |
 |---|---|---|---|
-| Super administrateur | `super_admin` | Configuration globale, rôles, audit, sauvegardes | Toutes les actions sensibles journalisées |
-| BDE / Président | `bde_president` | Validation institutionnelle des clubs, budgets, dépenses | Ne peut jamais approuver sa propre dépense |
-| Coordinatrice | `coordinator` | Portefeuille clubs, suivi, calendrier, partenaires, recommandation | Ne peut pas s'auto-approuver une dépense initiée |
-| Président de club | `club_president` | Gestion de son club, membres, événements, demandes | Aucune visibilité sur les finances des autres clubs |
-| Trésorier de club | `club_treasurer` | Budgets, demandes, justificatifs, vérification cotisations | Aucune approbation finale sur ses propres demandes |
-| Étudiant | `student` | Catalogue, adhésions, événements, QR Campus Pass, Talent Passport | Accès strict à ses propres données |
-| Professionnel / mentor | `professional` | Profil, interventions, ressources partagées, calendrier | Accès limité aux informations nécessaires à ses interventions |
+| Administrateur technique | `super_admin` | Écoles, comptes, rôles, audit, base PostgreSQL, Mode Test Dev local | Toutes les actions sensibles journalisées |
+| Administration institutionnelle | `institution_admin` | Écoles, gouvernance clubs, budgets, discipline, rapports | Aucune auto-approbation financière |
+| BDE / Président | `bde_president` | Validation clubs & dépenses, écoles, comptes, rapports | Auto-approbation financière bloquée (HTTP 403) |
+| Coordinatrice Vie Associative | `coordinator` | Portefeuille clubs, enquêtes, activités, justificatifs, discipline, modération | Avis séparé de l'approbation finale |
+| Trésorier / Finance | `treasurer` | Budgets, dépenses, recettes, grand livre, équipements | Auto-approbation bloquée sur ses propres demandes |
+| Rédacteur IUGEE PRESS | `press_editor` | Articles, rubriques, annonces, file éditoriale | Ne modère pas seul les escalades WHISPERS |
+| Modérateur WHISPERS | `whisper_moderator` | Pré-modération anonyme, escalade double examen, signalements/retraits | Confidentialité et charte éditoriale |
+| Responsable de club | `club_president` | Gestion de son club, activités, QR, tâches, bilan, ses finances | **Notes privées des justificatifs masquées côté API** |
+| Étudiant | `student` | Catalogue, enquêtes, adhésions, activités, QR Pass, Talent Passport, consentements | Accès strictement limité à ses données |
+| Professionnel / Mentor | `professional` | Opportunités, interventions, répertoire partenaires | Aucun accès finance, admin ou justificatifs |
 
-## 3. Règles critiques implémentées
+---
 
-1. **Ségrégation financière** : `ExpenseRequest.requested_by != approved_by` vérifié côté serveur (HTTP 403) et côté client.
-2. **Immuabilité comptable** : Les `FinancialTransaction` validées ne sont jamais supprimées ; toute annulation crée une écriture corrective (`CORRECTION`) de montant opposé avec motif obligatoire et trace d'audit.
-3. **Montants exacts** : `DecimalField(max_digits=12, decimal_places=2)` dans Django, zéro flottant IEEE-754.
-4. **QR de présence sans PII** : Le QR code contient uniquement un jeton aléatoire cryptographique à durée limitée (`KL-ATT-...`) associé côté serveur à l'événement et au participant, sans nom, matricule, email ni téléphone.
-5. **Anti-doublon & Capacité** : Contraintes d'unicité sur `(event, student)` et bascule automatique en liste d'attente lorsque `capacity` est atteinte.
-6. **Modération KEYCE WHISPERS** : Tout contenu anonyme ou pseudonyme est créé en statut `pending_moderation` et nécessite une validation humaine avant affichage public, avec procédure de retrait documentée.
-7. **Politique de cache PWA** : Le Service Worker met uniquement en cache les ressources statiques publiques (coquille UI, icônes SVG, polices) et exclut explicitement `/api/`, les données financières, les jetons d'authentification et les documents privés.
+## 4. Principes critiques de sécurité et d'éthique
+
+1. **Redirection stricte serveur** : `middleware.ts` intercepte toute requête non authentifiée (absence de cookie `il_session` ou `kl_session`) et renvoie `HTTP 307` vers `/auth`.
+2. **Ségrégation des tâches financières** : un initiateur ne peut jamais recommander ni approuver sa propre dépense.
+3. **Grand livre immuable** : aucune suppression silencieuse d'écriture ; toute correction génère une contre-passation motivée et auditée.
+4. **QR sans PII & Présence équitable** : jeton aléatoire opaque `IL-ATT-...` / `IL-PASS-...` / `IL-EXPO-...` valide 15 min, anti-doublon, fallback manuel réseau coupé, **aucune sanction automatique**.
+5. **Confidentialité des justificatifs** : l'API `/api/workspace` et `/api/justifications` retire `privateNote` et `attachmentRef` pour le rôle `club_president`.
+6. **Anonymat honnête IUGEE WHISPERS** : pré-modération obligatoire, double examen sur escalade, file de signalements/retraits et notice explicite précisant que l'anonymat public ne promet pas un anonymat absolu face à la plateforme ou à une procédure légale.
+7. **Consentements révocables** : chaque utilisateur consulte, accepte ou révoque ses consentements horodatés dans `/profile`.
+8. **Politique PWA sécurisée** : le Service Worker (`iugee-life-public-v3`) ne met en cache que les actifs publics statiques et exclut `/api/`, les jetons et les données privées.

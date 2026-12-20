@@ -9,18 +9,9 @@ import {
   type DbUserRow,
 } from "@/server/auth";
 import { ensureDatabaseReady, getPool } from "@/server/db";
+import { canManageUsers, normalizeRole } from "@/lib/rules";
 
 export const dynamic = "force-dynamic";
-
-const ALLOWED_ROLES: UserRole[] = [
-  "super_admin",
-  "bde_president",
-  "coordinator",
-  "club_president",
-  "club_treasurer",
-  "student",
-  "professional",
-];
 
 export async function PATCH(
   request: Request,
@@ -30,11 +21,9 @@ export async function PATCH(
   if (!actor) {
     return NextResponse.json({ error: "Authentification requise." }, { status: 401 });
   }
-  if (actor.role !== "super_admin" && actor.role !== "bde_president") {
-    return NextResponse.json(
-      { error: "Action réservée à l'administrateur." },
-      { status: 403 }
-    );
+  const actorRole = normalizeRole(actor.role);
+  if (!canManageUsers(actorRole)) {
+    return NextResponse.json({ error: "Action réservée à l'administrateur." }, { status: 403 });
   }
 
   const { id } = await context.params;
@@ -45,6 +34,8 @@ export async function PATCH(
       lastName?: string;
       email?: string;
       role?: UserRole;
+      schoolId?: string;
+      schoolName?: string;
       programme?: string;
       niveau?: string;
       organization?: string;
@@ -68,12 +59,12 @@ export async function PATCH(
       );
     }
 
-    const nextRole: UserRole =
-      body.role && ALLOWED_ROLES.includes(body.role) ? body.role : target.role;
+    const currentTargetRole = normalizeRole(target.role);
+    const nextRole: UserRole = body.role ? normalizeRole(body.role) : currentTargetRole;
 
-    if ((target.role === "super_admin" || nextRole === "super_admin") && actor.role !== "super_admin") {
+    if ((currentTargetRole === "super_admin" || nextRole === "super_admin") && actorRole !== "super_admin") {
       return NextResponse.json(
-        { error: "Seul un Super Administrateur peut modifier un compte Super Administrateur." },
+        { error: "Seul un Administrateur technique peut modifier ce rôle." },
         { status: 403 }
       );
     }
@@ -93,7 +84,7 @@ export async function PATCH(
     const firstName = (body.firstName ?? target.first_name).trim() || target.first_name;
     const lastName = (body.lastName ?? target.last_name).trim() || target.last_name;
     const isActive = body.isActive !== undefined ? Boolean(body.isActive) : target.is_active;
-    const initials = `${firstName[0] ?? "K"}${lastName[0] ?? "L"}`.toUpperCase();
+    const initials = `${firstName[0] ?? "I"}${lastName[0] ?? "L"}`.toUpperCase();
 
     const updatedRes = await pool.query<DbUserRow>(
       `
@@ -103,15 +94,17 @@ export async function PATCH(
           email = $3,
           role = $4,
           role_label = $5,
-          programme = $6,
-          niveau = $7,
-          organization = $8,
-          managed_club_ids = $9::jsonb,
-          is_active = $10,
-          avatar_initials = $11,
-          accent_color = $12,
+          school_id = $6,
+          school_name = $7,
+          programme = $8,
+          niveau = $9,
+          organization = $10,
+          managed_club_ids = $11::jsonb,
+          is_active = $12,
+          avatar_initials = $13,
+          accent_color = $14,
           updated_at = NOW()
-      WHERE id = $13
+      WHERE id = $15
       RETURNING *
       `,
       [
@@ -120,6 +113,8 @@ export async function PATCH(
         cleanEmail,
         nextRole,
         ROLE_LABELS[nextRole],
+        (body.schoolId ?? target.school_id ?? "").trim(),
+        (body.schoolName ?? target.school_name ?? "").trim(),
         (body.programme ?? target.programme).trim(),
         (body.niveau ?? target.niveau).trim(),
         (body.organization ?? target.organization).trim(),
@@ -131,7 +126,6 @@ export async function PATCH(
       ]
     );
 
-    // If account was deactivated, immediately revoke its active sessions
     if (!isActive) {
       await pool.query(`DELETE FROM kl_sessions WHERE user_id = $1`, [id]);
     }
@@ -139,7 +133,7 @@ export async function PATCH(
     await insertAuditLog({
       actorId: actor.id,
       actorName: `${actor.first_name} ${actor.last_name}`,
-      actorRole: actor.role,
+      actorRole,
       action: "USER_UPDATED_BY_ADMIN",
       entityType: "User",
       entityId: id,
@@ -149,7 +143,7 @@ export async function PATCH(
 
     return NextResponse.json({
       ok: true,
-      user: mapUserRow(updatedRes.rows[0], { id: actor.id, role: actor.role }),
+      user: mapUserRow(updatedRes.rows[0], { id: actor.id, role: actorRole }),
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Erreur de modification utilisateur.";
@@ -165,9 +159,10 @@ export async function DELETE(
   if (!actor) {
     return NextResponse.json({ error: "Authentification requise." }, { status: 401 });
   }
-  if (actor.role !== "super_admin") {
+  const actorRole = normalizeRole(actor.role);
+  if (actorRole !== "super_admin") {
     return NextResponse.json(
-      { error: "Seul le Super Administrateur peut supprimer un compte." },
+      { error: "Seul l'Administrateur technique peut supprimer un compte." },
       { status: 403 }
     );
   }
@@ -175,7 +170,7 @@ export async function DELETE(
   const { id } = await context.params;
   if (id === actor.id) {
     return NextResponse.json(
-      { error: "Vous ne pouvez pas supprimer votre propre compte super administrateur." },
+      { error: "Vous ne pouvez pas supprimer votre propre compte." },
       { status: 400 }
     );
   }
@@ -194,11 +189,11 @@ export async function DELETE(
   await insertAuditLog({
     actorId: actor.id,
     actorName: `${actor.first_name} ${actor.last_name}`,
-    actorRole: actor.role,
+    actorRole,
     action: "USER_DELETED_BY_ADMIN",
     entityType: "User",
     entityId: id,
-    summary: `Compte ${target.email} supprimé par le super administrateur`,
+    summary: `Compte ${target.email} supprimé par l'administrateur technique`,
     severity: "security",
   });
 

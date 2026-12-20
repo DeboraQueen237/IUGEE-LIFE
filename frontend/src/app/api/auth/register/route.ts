@@ -28,6 +28,8 @@ export async function POST(request: Request) {
       lastName?: string;
       email?: string;
       password?: string;
+      schoolId?: string;
+      schoolName?: string;
       programme?: string;
       niveau?: string;
     };
@@ -36,7 +38,9 @@ export async function POST(request: Request) {
     const lastName = (body.lastName || "").trim();
     const cleanEmail = (body.email || "").trim().toLowerCase();
     const password = body.password || "";
-    const programme = (body.programme || "Licence Informatique & IA").trim();
+    const schoolId = (body.schoolId || "").trim();
+    const schoolName = (body.schoolName || "").trim();
+    const programme = (body.programme || "").trim();
     const niveau = (body.niveau || "L1").trim();
 
     if (!firstName || !lastName || !cleanEmail || !cleanEmail.includes("@")) {
@@ -65,25 +69,45 @@ export async function POST(request: Request) {
       );
     }
 
+    let resolvedSchoolName = schoolName;
+    if (schoolId && !resolvedSchoolName) {
+      const sRes = await pool.query<{ name: string }>(`SELECT name FROM il_schools WHERE id = $1 LIMIT 1`, [schoolId]);
+      resolvedSchoolName = sRes.rows[0]?.name || "";
+    }
+
     const userId = `u-stu-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const studentCode = `KYC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const initials = `${firstName[0] ?? "E"}${lastName[0] ?? "K"}`.toUpperCase();
+    const studentCode = `IUG-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const initials = `${firstName[0] ?? "E"}${lastName[0] ?? "I"}`.toUpperCase();
     const passwordHash = hashPasswordServer(password);
 
     const insertRes = await pool.query<DbUserRow>(
       `
       INSERT INTO kl_users (
         id, email, password_hash, first_name, last_name, role, role_label,
-        programme, niveau, student_code, avatar_is_public, avatar_initials,
-        accent_color, must_change_password, is_active, email_verified
+        school_id, school_name, programme, niveau, student_code,
+        avatar_is_public, avatar_initials, accent_color,
+        must_change_password, is_active, email_verified, last_login_at
       ) VALUES (
         $1, $2, $3, $4, $5, 'student', 'Étudiant',
-        $6, $7, $8, TRUE, $9,
-        '#0891B2', FALSE, TRUE, TRUE
+        $6, $7, $8, $9, $10,
+        TRUE, $11, '#0E7490',
+        FALSE, TRUE, TRUE, NOW()
       )
       RETURNING *
       `,
-      [userId, cleanEmail, passwordHash, firstName, lastName, programme, niveau, studentCode, initials]
+      [
+        userId,
+        cleanEmail,
+        passwordHash,
+        firstName,
+        lastName,
+        schoolId,
+        resolvedSchoolName,
+        programme,
+        niveau,
+        studentCode,
+        initials,
+      ]
     );
 
     const createdRow = insertRes.rows[0];
@@ -96,7 +120,7 @@ export async function POST(request: Request) {
       action: "AUTH_REGISTER",
       entityType: "User",
       entityId: createdRow.id,
-      summary: `Inscription étudiant ${cleanEmail} (${studentCode})`,
+      summary: `Inscription étudiant ${cleanEmail} (${studentCode}${resolvedSchoolName ? ` — ${resolvedSchoolName}` : ""})`,
       severity: "security",
     });
 

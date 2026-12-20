@@ -8,6 +8,7 @@ import {
   type DbUserRow,
 } from "@/server/auth";
 import { verifyPasswordServer } from "@/server/passwords";
+import { normalizeRole } from "@/lib/rules";
 
 export const dynamic = "force-dynamic";
 
@@ -86,7 +87,7 @@ export async function POST(request: Request) {
         await insertAuditLog({
           actorId: userRow.id,
           actorName: `${userRow.first_name} ${userRow.last_name}`,
-          actorRole: userRow.role,
+          actorRole: normalizeRole(userRow.role),
           action: "AUTH_LOCKOUT",
           entityType: "User",
           entityId: userRow.id,
@@ -106,7 +107,7 @@ export async function POST(request: Request) {
     }
 
     await pool.query(
-      `UPDATE kl_users SET failed_login_attempts = 0, locked_until = NULL, updated_at = NOW() WHERE id = $1`,
+      `UPDATE kl_users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = NOW(), updated_at = NOW() WHERE id = $1`,
       [userRow.id]
     );
 
@@ -115,7 +116,7 @@ export async function POST(request: Request) {
     await insertAuditLog({
       actorId: userRow.id,
       actorName: `${userRow.first_name} ${userRow.last_name}`,
-      actorRole: userRow.role,
+      actorRole: normalizeRole(userRow.role),
       action: "AUTH_LOGIN",
       entityType: "User",
       entityId: userRow.id,
@@ -123,9 +124,10 @@ export async function POST(request: Request) {
       severity: "security",
     });
 
+    const role = normalizeRole(userRow.role);
     const user = mapUserRow(
-      { ...userRow, failed_login_attempts: 0, locked_until: null },
-      { id: userRow.id, role: userRow.role }
+      { ...userRow, failed_login_attempts: 0, locked_until: null, last_login_at: new Date().toISOString() },
+      { id: userRow.id, role }
     );
 
     const response = NextResponse.json({

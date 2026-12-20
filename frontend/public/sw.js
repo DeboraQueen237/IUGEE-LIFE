@@ -1,10 +1,10 @@
-/* KEYCE LIFE Service Worker — Politique stricte de sécurité PWA (Section 11)
- * - Met en cache uniquement les actifs statiques publics (manifeste, icônes, bundles statiques).
- * - Ne met JAMAIS en cache les navigations HTML authentifiées, routes /api/, finances, auth ou admin.
+/* IUGEE LIFE Service Worker — Politique stricte de sécurité PWA (§11)
+ * - Cache uniquement les actifs statiques publics (manifeste, icônes, bundles statiques).
+ * - Exclut strictement les navigations HTML authentifiées, routes /api/, finances, justifications, auth et admin.
  */
 
-const CACHE_NAME = "keyce-life-public-v2";
-const PUBLIC_ASSETS = ["/manifest.json", "/icons/icon-192.svg", "/icons/icon-512.svg"];
+const CACHE_NAME = "iugee-life-public-v3";
+const PUBLIC_ASSETS = ["/manifest.json", "/icons/icon-192.svg", "/icons/icon-512.svg", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

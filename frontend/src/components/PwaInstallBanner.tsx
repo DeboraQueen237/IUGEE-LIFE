@@ -25,38 +25,34 @@ export function PwaInstallBanner() {
 
   if (!deferredPrompt || dismissed) return null;
 
-  const handleInstall = async () => {
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === "accepted") {
-      setDeferredPrompt(null);
-    }
-  };
-
   return (
-    <div className="mb-5 rounded-2xl bg-gradient-to-r from-[#172554] to-[#6D28D9] text-white p-4 flex flex-wrap items-center justify-between gap-3 shadow-md no-print">
+    <div className="mb-5 surface-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-l-4 border-l-[#0D9488] no-print">
       <div className="space-y-0.5">
-        <p className="text-xs font-extrabold tracking-wide uppercase text-cyan-300">
+        <p className="text-xs font-bold uppercase tracking-wider text-[#0D9488] dark:text-teal-400">
           {t("Application Progressive (PWA)")}
         </p>
-        <p className="text-xs sm:text-sm font-medium">
-          {t("Installez KEYCE LIFE sur votre écran d'accueil pour un accès rapide à vos clubs et votre QR Campus Pass.")}
+        <p className="text-sm text-slate-700 dark:text-slate-200">
+          {t("Installez IUGEE LIFE sur votre écran d'accueil pour un accès rapide à vos clubs, activités et QR Campus Pass.")}
         </p>
       </div>
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={handleInstall}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#172554] hover:bg-cyan-50 px-3.5 py-2 text-xs font-bold cursor-pointer"
+          onClick={async () => {
+            await deferredPrompt.prompt();
+            await deferredPrompt.userChoice;
+            setDeferredPrompt(null);
+          }}
+          className="inline-flex items-center gap-2 rounded-xl bg-[#0F2744] hover:bg-[#0D9488] text-white px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
         >
-          <Download className="w-3.5 h-3.5" />
+          <Download className="w-4 h-4" />
           {t("Installer l'application")}
         </button>
         <button
           type="button"
           onClick={() => setDismissed(true)}
-          className="rounded-lg p-1.5 hover:bg-white/15 cursor-pointer"
           aria-label={t("Fermer la bannière PWA")}
+          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>

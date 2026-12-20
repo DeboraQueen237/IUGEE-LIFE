@@ -1,6 +1,6 @@
 {
-  "name": "keyce-life-frontend",
-  "version": "1.0.0",
+  "name": "iugee-life-frontend",
+  "version": "2.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev --port 3000",

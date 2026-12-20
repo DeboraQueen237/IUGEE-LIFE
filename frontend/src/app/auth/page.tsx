@@ -11,16 +11,18 @@ import {
   Moon,
   QrCode,
   ShieldCheck,
+  Sparkles,
   Sun,
   UserPlus,
   Users,
   Wallet,
 } from "lucide-react";
-import { useKeyceLife } from "@/context/KeyceLifeContext";
+import { useIugeeLife } from "@/context/KeyceLifeContext";
 import { useI18n } from "@/i18n/I18nContext";
-import { CampusHeroBackdrop, KeyceLogoMark } from "@/components/BrandSvgs";
+import { CampusHeroBackdrop, IugeeLogoMark } from "@/components/BrandSvgs";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { evaluatePasswordStrength } from "@/lib/security";
+import type { School } from "@/types";
 
 export default function AuthPage() {
   const router = useRouter();
@@ -34,9 +36,10 @@ export default function AuthPage() {
     darkMode,
     toggleDarkMode,
     pushToast,
-  } = useKeyceLife();
+  } = useIugeeLife();
 
   const [mode, setMode] = useState<"login" | "register">("login");
+  const [publicSchools, setPublicSchools] = useState<School[]>([]);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -47,7 +50,9 @@ export default function AuthPage() {
     lastName: "",
     email: "",
     password: "",
-    programme: "Licence Informatique & IA",
+    schoolId: "",
+    schoolName: "",
+    programme: "",
     niveau: "L1",
   });
   const [error, setError] = useState("");
@@ -58,12 +63,19 @@ export default function AuthPage() {
     }
   }, [authLoading, isAuthenticated, router]);
 
+  useEffect(() => {
+    fetch("/api/schools")
+      .then((r) => (r.ok ? r.json() : { schools: [] }))
+      .then((d) => setPublicSchools(d.schools ?? []))
+      .catch(() => undefined);
+  }, []);
+
   const regStrength = useMemo(() => evaluatePasswordStrength(regForm.password), [regForm.password]);
 
   const inputClass =
-    "w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-3.5 py-3 text-sm outline-none transition focus:border-[#6D28D9] focus:ring-4 focus:ring-[#6D28D9]/15";
+    "w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-3.5 py-3 text-sm outline-none transition focus:border-[#0D9488] focus:ring-4 focus:ring-[#0D9488]/15";
   const plainInputClass =
-    "w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm outline-none transition focus:border-[#6D28D9] focus:ring-4 focus:ring-[#6D28D9]/15";
+    "w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm outline-none transition focus:border-[#0D9488] focus:ring-4 focus:ring-[#0D9488]/15";
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,7 +94,11 @@ export default function AuthPage() {
     e.preventDefault();
     setError("");
     setSubmitting(true);
-    const res = await registerStudentAccount(regForm);
+    const selectedSchool = publicSchools.find((s) => s.id === regForm.schoolId);
+    const res = await registerStudentAccount({
+      ...regForm,
+      schoolName: selectedSchool?.name || regForm.schoolName,
+    });
     setSubmitting(false);
     if (res.ok) router.replace("/");
     else setError(res.message);
@@ -91,77 +107,84 @@ export default function AuthPage() {
   const highlights = [
     {
       icon: <Users className="w-5 h-5" />,
-      title: t("Gestion des clubs & adhésions"),
-      text: t("Catalogue structuré, validations traçables et suivi transparent des activités."),
+      title: t("Vie associative inter-écoles"),
+      text: t("Loisirs, créativité, académique et impact réunis pour toutes les écoles IUGEE de Yaoundé."),
     },
     {
       icon: <QrCode className="w-5 h-5" />,
-      title: t("Présences par QR sans donnée personnelle"),
-      text: t("Jetons opaques à durée limitée, anti-doublon et audités."),
+      title: t("Présences QR fiables & équitables"),
+      text: t("Jetons opaques limités dans le temps, justificatifs confidentiels et zéro sanction automatique."),
+    },
+    {
+      icon: <Sparkles className="w-5 h-5" />,
+      title: t("Talents, Presse & Transparence"),
+      text: t("IUGEE PRESS / WHISPERS pré-modéré, Talent Passport et finances auditées."),
     },
     {
       icon: <Wallet className="w-5 h-5" />,
-      title: t("Finances traçables"),
-      text: t("Ségrégation des tâches et écritures correctives, jamais de suppression."),
+      title: t("Ségrégation & contrôle des fonds"),
+      text: t("Enveloppes par club, devis, justificatifs, inventaire équipements et écritures correctives."),
     },
   ];
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-[1.05fr_1fr] bg-[var(--surface-canvas)] overflow-x-hidden">
-      {/* Brand Panel */}
-      <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden keyce-gradient-header text-white p-12 xl:p-16">
+    <div className="min-h-screen grid lg:grid-cols-[1.08fr_1fr] bg-[var(--surface-canvas)] overflow-x-hidden">
+      {/* Public Brand Panel */}
+      <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden iugee-gradient-header text-white p-12 xl:p-16">
         <CampusHeroBackdrop />
-        <div className="relative z-10 flex items-center gap-3">
-          <KeyceLogoMark className="w-11 h-11" />
+        <div className="relative z-10 flex items-center gap-3.5">
+          <IugeeLogoMark className="w-12 h-12" />
           <div>
-            <div className="font-display font-extrabold text-2xl tracking-tight leading-none">KEYCE LIFE</div>
-            <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-cyan-200 mt-1">
-              KEYCE Informatique &amp; IA
+            <div className="font-display font-extrabold text-2xl tracking-tight leading-none">
+              IUGEE LIFE
+            </div>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-teal-200 mt-1">
+              {t("Vie associative inter-écoles • Yaoundé")}
             </div>
           </div>
         </div>
 
         <div className="relative z-10 space-y-8 max-w-lg">
           <div className="space-y-4">
-            <span className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/20 px-3.5 py-1.5 text-xs font-semibold text-cyan-100">
+            <span className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/20 px-3.5 py-1.5 text-xs font-semibold text-teal-100">
               <ShieldCheck className="w-3.5 h-3.5" />
-              {t("Plateforme officielle de la vie associative")}
+              {t("Clubs • Talents • Rencontres • Projets")}
             </span>
             <h1 className="font-display text-4xl xl:text-5xl font-extrabold leading-[1.1] tracking-tight">
-              {t("Apprendre. Créer. Oser. Partager.")}
+              {t("Une vie de campus vivante, inclusive et organisée.")}
             </h1>
-            <p className="text-base text-indigo-100/90 leading-relaxed">
-              {t("Pilotez clubs, événements, budgets et talents de KEYCE Informatique & IA, avec transparence et traçabilité.")}
+            <p className="text-base text-slate-200/90 leading-relaxed">
+              {t("Plaisir, créativité, innovation et engagement citoyen pour l'ensemble des écoles du groupe IUGEE — dont KEYCE Informatique & IA.")}
             </p>
           </div>
 
           <ul className="space-y-4">
             {highlights.map((h) => (
               <li key={h.title} className="flex items-start gap-3.5">
-                <span className="mt-0.5 rounded-xl bg-white/12 border border-white/15 p-2.5 text-cyan-200 shrink-0">
+                <span className="mt-0.5 rounded-xl bg-white/10 border border-white/15 p-2.5 text-teal-200 shrink-0">
                   {h.icon}
                 </span>
                 <div>
                   <p className="text-sm font-bold">{h.title}</p>
-                  <p className="text-sm text-indigo-100/80 leading-relaxed">{h.text}</p>
+                  <p className="text-sm text-slate-200/80 leading-relaxed">{h.text}</p>
                 </div>
               </li>
             ))}
           </ul>
         </div>
 
-        <p className="relative z-10 text-xs text-indigo-200/80">
-          {t("Hachage sécurisé, protection anti force brute et journalisation complète des accès.")}
+        <p className="relative z-10 text-xs text-slate-300/80">
+          {t("Accès sécurisé, protection anti force brute et journalisation complète des opérations.")}
         </p>
       </aside>
 
-      {/* Public Auth Form Panel — Zero internal or admin disclosures */}
+      {/* Public Auth Form Panel — ZERO internal or admin disclosures */}
       <main className="relative flex flex-col px-4 sm:px-10 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] overflow-y-auto">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 lg:invisible min-w-0">
-            <KeyceLogoMark className="w-9 h-9 shrink-0" />
-            <span className="font-display font-extrabold text-lg text-[#172554] dark:text-white truncate">
-              KEYCE LIFE
+            <IugeeLogoMark className="w-9 h-9 shrink-0" />
+            <span className="font-display font-extrabold text-lg text-[#0F2744] dark:text-white truncate">
+              IUGEE LIFE
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -181,12 +204,12 @@ export default function AuthPage() {
           <div className="w-full max-w-md space-y-6">
             <div className="space-y-1.5">
               <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                {mode === "login" ? t("Connexion à votre espace") : t("Inscription étudiant KEYCE")}
+                {mode === "login" ? t("Connexion à IUGEE LIFE") : t("Inscription étudiant IUGEE")}
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-400">
                 {mode === "login"
-                  ? t("Utilisez les identifiants reçus par email ou votre compte KEYCE.")
-                  : t("Créez votre compte étudiant sécurisé en quelques secondes.")}
+                  ? t("Connectez-vous avec votre adresse email ou les identifiants reçus.")
+                  : t("Rejoignez la plateforme inter-écoles en quelques secondes.")}
               </p>
             </div>
 
@@ -195,7 +218,7 @@ export default function AuthPage() {
                 role="alert"
                 className="rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/40 p-3.5 text-xs text-amber-800 dark:text-amber-200 leading-relaxed"
               >
-                {t("La base de données PostgreSQL est en cours d'initialisation sur le serveur. Veuillez réessayer dans un instant ou contacter l'équipe technique.")}
+                {t("La base de données PostgreSQL est en cours d'initialisation. Veuillez réessayer dans un instant.")}
               </div>
             )}
 
@@ -212,7 +235,7 @@ export default function AuthPage() {
                   }}
                   className={`rounded-lg py-2 text-xs font-bold transition cursor-pointer ${
                     mode === m
-                      ? "bg-white dark:bg-slate-800 shadow-xs text-[#172554] dark:text-white"
+                      ? "bg-white dark:bg-slate-800 shadow-xs text-[#0F2744] dark:text-white"
                       : "text-slate-500 hover:text-slate-700"
                   }`}
                 >
@@ -234,7 +257,7 @@ export default function AuthPage() {
               <form onSubmit={handleLogin} className="space-y-4">
                 <label className="block space-y-1.5">
                   <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    {t("Adresse email institutionnelle")}
+                    {t("Adresse email")}
                   </span>
                   <span className="relative block">
                     <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -246,7 +269,7 @@ export default function AuthPage() {
                       autoComplete="username"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="prenom.nom@keyce.cm"
+                      placeholder="prenom.nom@ecole.cm"
                       className={inputClass}
                     />
                   </span>
@@ -261,10 +284,10 @@ export default function AuthPage() {
                         pushToast({
                           tone: "info",
                           title: t("Réinitialisation du mot de passe"),
-                          detail: t("Contactez l'administration KEYCE pour recevoir un nouveau mot de passe temporaire par email."),
+                          detail: t("Contactez la coordination IUGEE pour recevoir un nouveau mot de passe temporaire par email."),
                         })
                       }
-                      className="text-xs font-semibold text-[#6D28D9] dark:text-violet-400 hover:underline cursor-pointer"
+                      className="text-xs font-semibold text-[#0D9488] dark:text-teal-400 hover:underline cursor-pointer"
                     >
                       {t("Mot de passe oublié ?")}
                     </button>
@@ -300,7 +323,7 @@ export default function AuthPage() {
                     type="checkbox"
                     checked={remember}
                     onChange={(e) => setRemember(e.target.checked)}
-                    className="accent-[#6D28D9]"
+                    className="accent-[#0D9488]"
                   />
                   {t("Rester connecté sur cet appareil")}
                 </label>
@@ -308,7 +331,7 @@ export default function AuthPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#172554] hover:bg-[#6D28D9] disabled:opacity-60 text-white py-3 text-sm font-bold shadow-md transition cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F2744] hover:bg-[#0D9488] disabled:opacity-60 text-white py-3 text-sm font-bold shadow-md transition cursor-pointer"
                 >
                   <KeyRound className="w-4 h-4" />
                   {submitting ? t("Vérification...") : t("Se connecter")}
@@ -320,8 +343,6 @@ export default function AuthPage() {
                   <label className="block space-y-1">
                     <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Prénom")} *</span>
                     <input
-                      id="reg-first"
-                      name="firstName"
                       required
                       value={regForm.firstName}
                       onChange={(e) => setRegForm({ ...regForm, firstName: e.target.value })}
@@ -331,8 +352,6 @@ export default function AuthPage() {
                   <label className="block space-y-1">
                     <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Nom")} *</span>
                     <input
-                      id="reg-last"
-                      name="lastName"
                       required
                       value={regForm.lastName}
                       onChange={(e) => setRegForm({ ...regForm, lastName: e.target.value })}
@@ -341,23 +360,68 @@ export default function AuthPage() {
                   </label>
                 </div>
                 <label className="block space-y-1">
-                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Email KEYCE")} *</span>
+                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Email")} *</span>
                   <input
-                    id="reg-email"
-                    name="email"
                     type="email"
                     required
                     value={regForm.email}
                     onChange={(e) => setRegForm({ ...regForm, email: e.target.value })}
-                    placeholder="prenom.nom@keyce.cm"
+                    placeholder="prenom.nom@ecole.cm"
                     className={plainInputClass}
                   />
                 </label>
                 <label className="block space-y-1">
+                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("École IUGEE")}</span>
+                  {publicSchools.length > 0 ? (
+                    <select
+                      value={regForm.schoolId}
+                      onChange={(e) => setRegForm({ ...regForm, schoolId: e.target.value })}
+                      className={plainInputClass}
+                    >
+                      <option value="">{t("Sélectionnez votre école...")}</option>
+                      {publicSchools.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      value={regForm.schoolName}
+                      onChange={(e) => setRegForm({ ...regForm, schoolName: e.target.value })}
+                      placeholder={t("Ex : KEYCE Informatique & IA")}
+                      className={plainInputClass}
+                    />
+                  )}
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Filière")}</span>
+                    <input
+                      value={regForm.programme}
+                      onChange={(e) => setRegForm({ ...regForm, programme: e.target.value })}
+                      placeholder={t("Ex : Informatique, Design, Gestion...")}
+                      className={plainInputClass}
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Niveau")}</span>
+                    <select
+                      value={regForm.niveau}
+                      onChange={(e) => setRegForm({ ...regForm, niveau: e.target.value })}
+                      className={plainInputClass}
+                    >
+                      {["L1", "L2", "L3", "M1", "M2", "BTS", "Licence Pro"].map((l) => (
+                        <option key={l} value={l}>
+                          {l}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label className="block space-y-1">
                   <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Mot de passe")} *</span>
                   <input
-                    id="reg-pwd"
-                    name="password"
                     type="password"
                     required
                     value={regForm.password}
@@ -371,36 +435,10 @@ export default function AuthPage() {
                     </span>
                   )}
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label className="block space-y-1">
-                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Filière")}</span>
-                    <input
-                      id="reg-programme"
-                      name="programme"
-                      value={regForm.programme}
-                      onChange={(e) => setRegForm({ ...regForm, programme: e.target.value })}
-                      className={plainInputClass}
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("Niveau")}</span>
-                    <select
-                      id="reg-level"
-                      name="niveau"
-                      value={regForm.niveau}
-                      onChange={(e) => setRegForm({ ...regForm, niveau: e.target.value })}
-                      className={plainInputClass}
-                    >
-                      {["L1", "L2", "L3", "M1", "M2"].map((l) => (
-                        <option key={l} value={l}>{l}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
                 <button
                   type="submit"
                   disabled={submitting || !regStrength.valid}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0891B2] disabled:opacity-40 hover:bg-cyan-700 text-white py-3 text-sm font-bold shadow-md transition cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0D9488] disabled:opacity-40 hover:bg-teal-700 text-white py-3 text-sm font-bold shadow-md transition cursor-pointer"
                 >
                   <UserPlus className="w-4 h-4" />
                   {submitting ? t("Création...") : t("Créer mon compte étudiant")}
@@ -409,7 +447,7 @@ export default function AuthPage() {
             )}
 
             <p className="text-center text-[11px] text-slate-400 pt-2">
-              KEYCE Informatique &amp; IA — {t("Accès sécurisé réservé aux membres du campus.")}
+              {t("IUGEE LIFE — Plateforme inter-écoles sécurisée (Yaoundé).")}
             </p>
           </div>
         </div>

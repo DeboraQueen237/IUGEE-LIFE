@@ -2,15 +2,25 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type {
+  AbsenceJustification,
+  ActivityReport,
+  AnnouncementItem,
   AppNotification,
   AttendanceRecord,
+  AttendanceStatus,
   AuditLogEntry,
   CampusEvent,
   Club,
-  ClubBudget,
   ClubDimension,
+  ClubInternalRole,
+  ClubQuarterlyReview,
+  ClubStatus,
+  ConsentRecord,
   DataMode,
+  DisciplinaryCase,
+  DisciplinaryState,
   EmailDispatchReceipt,
+  EquipmentItem,
   ExpenseRequest,
   ExpoStand,
   FinancialTransaction,
@@ -21,49 +31,67 @@ import type {
   PressArticle,
   PressRubric,
   QRAttendanceToken,
+  QRSessionInfo,
+  School,
   SponsorNeed,
+  SurveyPoll,
+  SurveyResponse,
   TalentPassportData,
+  TaskItem,
   UserAccount,
   UserRole,
+  WhisperReportItem,
 } from "@/types";
 import {
   DEMO_USERS,
+  DEV_SCHOOLS,
+  INITIAL_ANNOUNCEMENTS,
   INITIAL_ARTICLES,
   INITIAL_ATTENDANCES,
   INITIAL_AUDIT_LOGS,
   INITIAL_BUDGETS,
   INITIAL_CLUBS,
+  INITIAL_DISCIPLINARY,
+  INITIAL_EQUIPMENT,
   INITIAL_EVENTS,
   INITIAL_EXPENSES,
   INITIAL_EXPO_STANDS,
   INITIAL_IMPACT_PROJECTS,
+  INITIAL_JUSTIFICATIONS,
   INITIAL_MEMBERSHIPS,
   INITIAL_NOTIFICATIONS,
   INITIAL_OPPORTUNITIES,
   INITIAL_PARTNERS,
   INITIAL_SPONSOR_NEEDS,
+  INITIAL_SURVEYS,
+  INITIAL_SURVEY_RESPONSES,
   INITIAL_TALENT_PASSPORT,
   INITIAL_TRANSACTIONS,
+  INITIAL_TASKS,
 } from "@/lib/seedData";
 import {
   canApproveClub,
   canApproveExpense,
+  canEditClub,
+  canManageDisciplinary,
+  canManageSchools,
+  canManageUsers,
   canModeratePress,
+  canModerateWhispers,
   canReviewClub,
   canReviewExpense,
+  canReviewJustifications,
   canScanAttendance,
   generateOpaqueQrToken,
   isGovernance,
+  ROLE_COLORS,
+  ROLE_LABELS,
 } from "@/lib/rules";
-import {
-  evaluatePasswordStrength,
-  generateSecurePassword,
-  hashPasswordSalted,
-} from "@/lib/security";
+import { evaluatePasswordStrength, generateSecurePassword, hashPasswordSalted } from "@/lib/security";
 import { getActiveLang, translate as t } from "@/i18n/core";
 
-const DARK_MODE_KEY = "keyce_life_dark_mode_v2";
-const STORAGE_DEV_KEY = "keyce_life_dev_sandbox_v2";
+const DARK_MODE_KEY = "iugee_life_dark_mode_v3";
+const STORAGE_DEV_KEY = "iugee_life_dev_sandbox_v3";
 
 export type DatabaseStatus = "checking" | "connected" | "not_configured" | "error";
 
@@ -78,17 +106,28 @@ interface PersistedState {
   currentUserId: string;
   isAuthenticated: boolean;
   users: UserAccount[];
+  schools: School[];
   clubs: Club[];
   memberships: Membership[];
   events: CampusEvent[];
   qrTokens: QRAttendanceToken[];
+  qrSessions: QRSessionInfo[];
   attendances: AttendanceRecord[];
-  budgets: ClubBudget[];
+  justifications: AbsenceJustification[];
+  disciplinaryCases: DisciplinaryCase[];
+  tasks: TaskItem[];
+  announcements: AnnouncementItem[];
+  equipment: EquipmentItem[];
+  surveys: SurveyPoll[];
+  surveyResponses: SurveyResponse[];
+  budgets: import("@/types").ClubBudget[];
   expenses: ExpenseRequest[];
   transactions: FinancialTransaction[];
   partners: PartnerLead[];
   sponsorNeeds: SponsorNeed[];
   articles: PressArticle[];
+  whisperReports: WhisperReportItem[];
+  consents: ConsentRecord[];
   opportunities: OpportunityItem[];
   impactProjects: ImpactProject[];
   expoStands: ExpoStand[];
@@ -99,64 +138,55 @@ interface PersistedState {
   darkMode: boolean;
 }
 
-const ROLE_LABELS: Record<UserRole, string> = {
-  super_admin: "Super Administrateur",
-  bde_president: "BDE / Président",
-  coordinator: "Coordinatrice Vie Associative",
-  club_president: "Président de club",
-  club_treasurer: "Trésorier de club",
-  student: "Étudiant",
-  professional: "Professionnel / Mentor",
-};
-
-const ROLE_COLORS: Record<UserRole, string> = {
-  super_admin: "#172554",
-  bde_president: "#312E81",
-  coordinator: "#6D28D9",
-  club_president: "#7C3AED",
-  club_treasurer: "#D97706",
-  student: "#0891B2",
-  professional: "#059669",
-};
-
 const GUEST_PLACEHOLDER_USER: UserAccount = {
   id: "u-guest",
   email: "",
   firstName: "Visiteur",
-  lastName: "KEYCE",
+  lastName: "IUGEE",
   role: "student",
   roleLabel: "Étudiant",
   avatarIsPublic: true,
   mustChangePassword: false,
   isActive: false,
   emailVerified: false,
-  avatarInitials: "KL",
-  accentColor: "#172554",
+  avatarInitials: "IL",
+  accentColor: "#0F2744",
 };
 
-function buildEmptyUnauthenticatedState(): PersistedState {
+function buildEmptyState(): PersistedState {
   return {
     currentUserId: "",
     isAuthenticated: false,
     users: [],
+    schools: [],
     clubs: [],
     memberships: [],
     events: [],
     qrTokens: [],
+    qrSessions: [],
     attendances: [],
+    justifications: [],
+    disciplinaryCases: [],
+    tasks: [],
+    announcements: [],
+    equipment: [],
+    surveys: [],
+    surveyResponses: [],
     budgets: [],
     expenses: [],
     transactions: [],
     partners: [],
     sponsorNeeds: [],
     articles: [],
+    whisperReports: [],
+    consents: [],
     opportunities: [],
     impactProjects: [],
     expoStands: [],
     talentPassport: {
       studentId: "",
       studentCode: "",
-      headline: "KEYCE CAMPUS LIFE",
+      headline: "IUGEE LIFE",
       skills: [],
       projects: [],
       badges: [],
@@ -170,9 +200,6 @@ function buildEmptyUnauthenticatedState(): PersistedState {
   };
 }
 
-/**
- * Mode Test Développeur : réservé au Super Administrateur connecté (local uniquement, n'impacte jamais PostgreSQL).
- */
 function buildDevSandboxState(): PersistedState {
   return {
     currentUserId: "u-coord",
@@ -183,17 +210,28 @@ function buildDevSandboxState(): PersistedState {
       mustChangePassword: false,
       createdAt: "2026-10-01T08:00:00Z",
     })),
+    schools: DEV_SCHOOLS,
     clubs: INITIAL_CLUBS,
     memberships: INITIAL_MEMBERSHIPS,
     events: INITIAL_EVENTS,
     qrTokens: [],
+    qrSessions: [],
     attendances: INITIAL_ATTENDANCES,
+    justifications: INITIAL_JUSTIFICATIONS,
+    disciplinaryCases: INITIAL_DISCIPLINARY,
+    tasks: INITIAL_TASKS,
+    announcements: INITIAL_ANNOUNCEMENTS,
+    equipment: INITIAL_EQUIPMENT,
+    surveys: INITIAL_SURVEYS,
+    surveyResponses: INITIAL_SURVEY_RESPONSES,
     budgets: INITIAL_BUDGETS,
     expenses: INITIAL_EXPENSES,
     transactions: INITIAL_TRANSACTIONS,
     partners: INITIAL_PARTNERS,
     sponsorNeeds: INITIAL_SPONSOR_NEEDS,
     articles: INITIAL_ARTICLES,
+    whisperReports: [],
+    consents: [],
     opportunities: INITIAL_OPPORTUNITIES,
     impactProjects: INITIAL_IMPACT_PROJECTS,
     expoStands: INITIAL_EXPO_STANDS,
@@ -215,7 +253,12 @@ function loadDevSandboxState(): PersistedState {
       return {
         ...fallback,
         ...parsed,
-        emailReceipts: parsed.emailReceipts ?? [],
+        schools: parsed.schools ?? fallback.schools,
+        tasks: parsed.tasks ?? fallback.tasks,
+        announcements: parsed.announcements ?? fallback.announcements,
+        equipment: parsed.equipment ?? fallback.equipment,
+        surveys: parsed.surveys ?? fallback.surveys,
+        surveyResponses: parsed.surveyResponses ?? fallback.surveyResponses,
       };
     }
   } catch {
@@ -224,7 +267,7 @@ function loadDevSandboxState(): PersistedState {
   return fallback;
 }
 
-interface KeyceLifeContextValue extends PersistedState {
+interface IugeeLifeContextValue extends PersistedState {
   dataMode: DataMode;
   setDataMode: (mode: DataMode) => void;
   canUseDevMode: boolean;
@@ -246,19 +289,22 @@ interface KeyceLifeContextValue extends PersistedState {
     password: string,
     remember?: boolean
   ) => Promise<{ ok: boolean; message: string; mustChangePassword?: boolean }>;
-  loginByEmail: (email: string) => { ok: boolean; message: string };
   logout: () => Promise<void>;
   registerStudentAccount: (input: {
     firstName: string;
     lastName: string;
     email: string;
     password?: string;
+    schoolId?: string;
+    schoolName?: string;
     programme: string;
     niveau: string;
   }) => Promise<{ ok: boolean; message: string }>;
   updateOwnProfile: (patch: {
     firstName: string;
     lastName: string;
+    schoolId?: string;
+    schoolName?: string;
     programme?: string;
     niveau?: string;
     organization?: string;
@@ -267,14 +313,36 @@ interface KeyceLifeContextValue extends PersistedState {
     avatarUrl?: string;
     avatarIsPublic: boolean;
   }) => Promise<void>;
-  changeOwnPassword: (currentPassword: string, newPassword: string) => Promise<{ ok: boolean; message: string }>;
-  // Admin User Management
-  updateUserRole: (userId: string, newRole: UserRole) => void;
+  changeOwnPassword: (
+    currentPassword: string,
+    newPassword: string
+  ) => Promise<{ ok: boolean; message: string }>;
+  saveConsent: (
+    policyType: ConsentRecord["policyType"],
+    accepted: boolean
+  ) => Promise<void>;
+  // Schools CRUD
+  adminCreateSchool: (input: {
+    code: string;
+    name: string;
+    campus: string;
+    description?: string;
+    directorName?: string;
+    studentCountEstimate?: number;
+  }) => Promise<{ ok: boolean; message: string }>;
+  adminUpdateSchool: (
+    id: string,
+    patch: Partial<School>
+  ) => Promise<{ ok: boolean; message: string }>;
+  adminDeleteSchool: (id: string) => Promise<{ ok: boolean; message: string }>;
+  // Users CRUD
   adminCreateUser: (input: {
     firstName: string;
     lastName: string;
     email: string;
     role: UserRole;
+    schoolId?: string;
+    schoolName?: string;
     programme?: string;
     niveau?: string;
     studentCode?: string;
@@ -289,6 +357,8 @@ interface KeyceLifeContextValue extends PersistedState {
       lastName: string;
       email: string;
       role: UserRole;
+      schoolId?: string;
+      schoolName?: string;
       programme?: string;
       niveau?: string;
       organization?: string;
@@ -297,46 +367,141 @@ interface KeyceLifeContextValue extends PersistedState {
     }
   ) => Promise<{ ok: boolean; message: string }>;
   adminDeleteUser: (userId: string) => Promise<{ ok: boolean; message: string }>;
-  adminResetUserPassword: (userId: string) => Promise<{ ok: boolean; message: string; receipt?: EmailDispatchReceipt }>;
-  // Clubs
+  adminResetUserPassword: (
+    userId: string
+  ) => Promise<{ ok: boolean; message: string; receipt?: EmailDispatchReceipt }>;
+  // Clubs CRUD & Quarterly Review
   proposeClub: (input: {
     name: string;
     tagline: string;
     mission: string;
     description: string;
     dimension: ClubDimension;
+    schoolScope?: string[];
     mentorName: string;
     annualFeeFcfa: number;
     estimatedBudgetFcfa: number;
+    capacity?: number;
+    meetingSlot?: string;
+    room?: string;
     charterSummary: string;
     programLines: string[];
   }) => { ok: boolean; message: string };
-  reviewClubByCoordinator: (clubId: string, decision: "recommend" | "request_changes", comment: string) => void;
-  decideClubByBde: (clubId: string, decision: "approve" | "reject" | "suspend" | "archive", comment: string) => void;
+  updateClub: (clubId: string, patch: Partial<Club>) => { ok: boolean; message: string };
+  deleteClub: (clubId: string) => { ok: boolean; message: string };
+  reviewClubByCoordinator: (
+    clubId: string,
+    decision: "recommend" | "request_changes",
+    comment: string
+  ) => void;
+  decideClubByBde: (
+    clubId: string,
+    decision: "pilot" | "approve" | "reject" | "pause" | "suspend" | "archive",
+    comment: string
+  ) => void;
+  addClubQuarterlyReview: (
+    clubId: string,
+    quarter: string,
+    decision: ClubQuarterlyReview["decision"],
+    note: string
+  ) => void;
   // Memberships
   joinClub: (clubId: string, paymentReference: string, scholarshipRequested: boolean) => void;
+  updateMembershipStatus: (
+    membershipId: string,
+    status: Membership["status"],
+    reason?: string,
+    internalRole?: ClubInternalRole
+  ) => void;
   verifyMembershipFee: (membershipId: string) => void;
-  // Events & QR
+  // Events / Activities CRUD & Reports
   createEvent: (input: {
     clubId: string | null;
+    schoolScope?: string[];
     title: string;
     description: string;
+    objective?: string;
     category: CampusEvent["category"];
     startsAt: string;
     endsAt: string;
     venue: string;
     capacity: number;
+    costFcfa?: number;
+    isDropIn?: boolean;
+    isMandatory?: boolean;
+    attendanceRule?: string;
     speaker?: string;
+    status?: CampusEvent["status"];
   }) => void;
+  updateEvent: (eventId: string, patch: Partial<CampusEvent>) => void;
+  deleteEvent: (eventId: string) => void;
+  cancelEventWithReason: (eventId: string, reason: string) => void;
+  submitActivityReport: (eventId: string, report: Omit<ActivityReport, "submittedByName" | "submittedAt">) => void;
   registerForEvent: (eventId: string) => void;
   cancelEventRegistration: (eventId: string) => void;
+  // QR Attendance, Fallback, Justifications & Disciplinary
   issueQrTokenForEvent: (eventId: string) => QRAttendanceToken | null;
-  scanQrToken: (eventId: string, token: string, correctionReason?: string) => { ok: boolean; message: string };
-  // Finance
+  openQrSession: (eventId: string, durationMinutes: number) => Promise<QRSessionInfo | null>;
+  closeQrSession: (sessionId: string) => Promise<void>;
+  scanQrToken: (
+    eventId: string,
+    token: string,
+    status?: AttendanceStatus,
+    correctionReason?: string
+  ) => { ok: boolean; message: string };
+  recordManualAttendance: (
+    eventId: string,
+    studentId: string,
+    studentName: string,
+    status: AttendanceStatus,
+    reason: string
+  ) => void;
+  submitJustification: (input: {
+    eventId: string;
+    eventTitle: string;
+    attendanceId?: string;
+    clubId?: string;
+    category: AbsenceJustification["category"];
+    privateNote: string;
+    attachmentName?: string;
+  }) => Promise<{ ok: boolean; message: string }>;
+  reviewJustification: (
+    id: string,
+    decision: "excused" | "unjustified" | "contested",
+    reason: string
+  ) => Promise<void>;
+  appealJustification: (id: string, appealNote: string) => Promise<void>;
+  openDisciplinaryCase: (input: {
+    studentName: string;
+    studentId?: string;
+    eventId?: string;
+    policyRef: string;
+    reason: string;
+  }) => Promise<void>;
+  updateDisciplinaryCase: (id: string, state: DisciplinaryState, decision: string) => Promise<void>;
+  // Tasks & Announcements CRUD
+  addTask: (input: Omit<TaskItem, "id" | "createdAt">) => void;
+  updateTask: (id: string, patch: Partial<TaskItem>) => void;
+  deleteTask: (id: string) => void;
+  addAnnouncement: (input: Omit<AnnouncementItem, "id" | "authorName" | "authorRole" | "createdAt">) => void;
+  deleteAnnouncement: (id: string) => void;
+  // Surveys
+  createSurvey: (input: {
+    title: string;
+    description: string;
+    clubProposals: string[];
+    timeSlots: string[];
+  }) => void;
+  toggleSurveyStatus: (id: string) => void;
+  submitSurveyResponse: (input: Omit<SurveyResponse, "id" | "userId" | "submittedAt">) => void;
+  // Finance & Equipment CRUD
   createBudget: (clubId: string, period: string, approvedFcfa: number) => void;
+  updateBudget: (budgetId: string, approvedFcfa: number, period: string) => void;
+  deleteBudget: (budgetId: string) => void;
   submitExpense: (input: {
     clubId: string;
     budgetLine: string;
+    vendor?: string;
     activityName: string;
     purpose: string;
     amountFcfa: number;
@@ -345,8 +510,19 @@ interface KeyceLifeContextValue extends PersistedState {
   reviewExpense: (expenseId: string, comment: string) => void;
   decideExpense: (expenseId: string, decision: "approve" | "reject", comment: string) => void;
   payExpense: (expenseId: string, receiptReference: string) => void;
+  recordRevenueTransaction: (input: {
+    clubId: string;
+    type: "fee" | "sponsorship" | "institution_grant" | "income";
+    amountFcfa: number;
+    description: string;
+    paymentMethod: string;
+    receiptRef?: string;
+  }) => void;
   correctTransaction: (transactionId: string, reason: string) => void;
-  // Press & Whispers
+  addEquipment: (input: Omit<EquipmentItem, "id">) => void;
+  updateEquipment: (id: string, patch: Partial<EquipmentItem>) => void;
+  deleteEquipment: (id: string) => void;
+  // Press & Whispers CRUD + Reports
   submitArticle: (input: {
     rubric: PressRubric;
     title: string;
@@ -354,9 +530,27 @@ interface KeyceLifeContextValue extends PersistedState {
     isAnonymous: boolean;
     pseudonym?: string;
     clubTag?: string;
+    consentVerified?: boolean;
   }) => void;
-  moderateArticle: (articleId: string, decision: "publish" | "reject" | "retract", note: string) => void;
-  // Partners, Opportunities, Impact, Expo, Talent Passport
+  updateArticle: (articleId: string, patch: Partial<PressArticle>) => void;
+  deleteArticle: (articleId: string) => void;
+  moderateArticle: (
+    articleId: string,
+    decision: "publish" | "needs_revision" | "escalate" | "reject" | "retract",
+    note: string
+  ) => void;
+  reportWhisperArticle: (input: {
+    articleId: string;
+    articleTitle: string;
+    reportType: WhisperReportItem["reportType"];
+    reason: string;
+  }) => Promise<void>;
+  resolveWhisperReport: (
+    reportId: string,
+    status: WhisperReportItem["status"],
+    resolutionNote: string
+  ) => Promise<void>;
+  // Partners, Sponsors, Opportunities, Impact, Expo, Talent Passport CRUD
   updatePartnerStatus: (partnerId: string, status: PartnerLead["status"]) => void;
   addPartnerLead: (input: {
     organization: string;
@@ -365,15 +559,11 @@ interface KeyceLifeContextValue extends PersistedState {
     publicContact: string;
     targetClub: string;
   }) => void;
-  addOpportunity: (input: {
-    title: string;
-    organization: string;
-    type: OpportunityItem["type"];
-    deadline: string;
-    location: string;
-    summary: string;
-    tags: string[];
-  }) => void;
+  deletePartnerLead: (partnerId: string) => void;
+  addSponsorNeed: (input: Omit<SponsorNeed, "id">) => void;
+  deleteSponsorNeed: (id: string) => void;
+  addOpportunity: (input: Omit<OpportunityItem, "id" | "verifiedBy" | "savedByUserIds">) => void;
+  deleteOpportunity: (id: string) => void;
   toggleSaveOpportunity: (opportunityId: string) => void;
   addImpactProject: (input: {
     title: string;
@@ -382,7 +572,9 @@ interface KeyceLifeContextValue extends PersistedState {
     summary: string;
     outcomeMetric: string;
     tags: string[];
+    consentVerified: boolean;
   }) => void;
+  deleteImpactProject: (id: string) => void;
   endorseImpactProject: (projectId: string) => void;
   addExpoStand: (input: {
     standNumber: string;
@@ -392,20 +584,21 @@ interface KeyceLifeContextValue extends PersistedState {
     demoDescription: string;
     sponsorPitch: string;
   }) => void;
+  deleteExpoStand: (standId: string) => void;
   checkInExpoStand: (standId: string) => void;
   addPassportSkill: (skill: string) => void;
+  removePassportSkill: (skill: string) => void;
   addPassportProject: (title: string, clubName: string, role: string) => void;
   // Notifications & Reset
   markAllNotificationsRead: () => void;
   resetCurrentWorkspace: () => void;
-  resetDemoState: () => void;
 }
 
-const KeyceLifeContext = createContext<KeyceLifeContextValue | null>(null);
+const IugeeLifeContext = createContext<IugeeLifeContextValue | null>(null);
 
-export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
+export function IugeeLifeProvider({ children }: { children: React.ReactNode }) {
   const [dataMode, setDataModeState] = useState<DataMode>("production");
-  const [state, setState] = useState<PersistedState>(buildEmptyUnauthenticatedState);
+  const [state, setState] = useState<PersistedState>(buildEmptyState);
   const [realAuthUser, setRealAuthUser] = useState<UserAccount | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [dbStatus, setDbStatus] = useState<DatabaseStatus>("checking");
@@ -416,7 +609,6 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
   const isOnline = browserOnline && !simulatedOffline;
   const canUseDevMode = realAuthUser?.role === "super_admin";
 
-  // Refs to control PostgreSQL workspace syncing without feedback loops
   const workspaceReadyRef = useRef(false);
   const skipNextSyncRef = useRef(false);
   const knownAuditIdsRef = useRef<Set<string>>(new Set());
@@ -428,35 +620,13 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
       if (res.status === 503) setDbStatus("not_configured");
       return false;
     }
-    const payload = (await res.json()) as {
-      currentUser: UserAccount;
-      users: UserAccount[];
-      workspace: {
-        clubs?: Club[];
-        memberships?: Membership[];
-        events?: CampusEvent[];
-        qrTokens?: QRAttendanceToken[];
-        attendances?: AttendanceRecord[];
-        budgets?: ClubBudget[];
-        expenses?: ExpenseRequest[];
-        transactions?: FinancialTransaction[];
-        partners?: PartnerLead[];
-        sponsorNeeds?: SponsorNeed[];
-        articles?: PressArticle[];
-        opportunities?: OpportunityItem[];
-        impactProjects?: ImpactProject[];
-        expoStands?: ExpoStand[];
-        talentPassports?: Record<string, TalentPassportData>;
-        notifications?: AppNotification[];
-      };
-      auditLogs: AuditLogEntry[];
-      emailReceipts: EmailDispatchReceipt[];
-    };
-
-    const userPassport = payload.workspace.talentPassports?.[payload.currentUser.id] ?? {
-      studentId: payload.currentUser.id,
-      studentCode: payload.currentUser.studentCode || `KYC-${payload.currentUser.id.slice(-4).toUpperCase()}`,
-      headline: payload.currentUser.programme || "KEYCE CAMPUS LIFE",
+    const payload = await res.json();
+    const ws = payload.workspace ?? {};
+    const me: UserAccount = payload.currentUser;
+    const userPassport: TalentPassportData = ws.talentPassports?.[me.id] ?? {
+      studentId: me.id,
+      studentCode: me.studentCode || `IUG-${me.id.slice(-4).toUpperCase()}`,
+      headline: me.schoolName || me.programme || "IUGEE LIFE",
       skills: [],
       projects: [],
       badges: [],
@@ -464,33 +634,44 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
       workshopsCompleted: 0,
     };
 
-    knownAuditIdsRef.current = new Set((payload.auditLogs ?? []).map((l) => l.id));
+    knownAuditIdsRef.current = new Set((payload.auditLogs ?? []).map((l: AuditLogEntry) => l.id));
     skipNextSyncRef.current = true;
     workspaceReadyRef.current = true;
-    setRealAuthUser(payload.currentUser);
+    setRealAuthUser(me);
     setDbStatus("connected");
     setDataModeState("production");
     setState((prev) => ({
-      currentUserId: payload.currentUser.id,
+      currentUserId: me.id,
       isAuthenticated: true,
-      users: payload.users ?? [payload.currentUser],
-      clubs: payload.workspace.clubs ?? [],
-      memberships: payload.workspace.memberships ?? [],
-      events: payload.workspace.events ?? [],
-      qrTokens: payload.workspace.qrTokens ?? [],
-      attendances: payload.workspace.attendances ?? [],
-      budgets: payload.workspace.budgets ?? [],
-      expenses: payload.workspace.expenses ?? [],
-      transactions: payload.workspace.transactions ?? [],
-      partners: payload.workspace.partners ?? [],
-      sponsorNeeds: payload.workspace.sponsorNeeds ?? [],
-      articles: payload.workspace.articles ?? [],
-      opportunities: payload.workspace.opportunities ?? [],
-      impactProjects: payload.workspace.impactProjects ?? [],
-      expoStands: payload.workspace.expoStands ?? [],
+      users: payload.users ?? [me],
+      schools: payload.schools ?? [],
+      clubs: ws.clubs ?? [],
+      memberships: ws.memberships ?? [],
+      events: ws.events ?? [],
+      qrTokens: ws.qrTokens ?? [],
+      qrSessions: payload.qrSessions ?? [],
+      attendances: ws.attendances ?? [],
+      justifications: payload.justifications ?? [],
+      disciplinaryCases: payload.disciplinaryCases ?? [],
+      tasks: ws.tasks ?? [],
+      announcements: ws.announcements ?? [],
+      equipment: ws.equipment ?? [],
+      surveys: ws.surveys ?? [],
+      surveyResponses: ws.surveyResponses ?? [],
+      budgets: ws.budgets ?? [],
+      expenses: ws.expenses ?? [],
+      transactions: ws.transactions ?? [],
+      partners: ws.partners ?? [],
+      sponsorNeeds: ws.sponsorNeeds ?? [],
+      articles: ws.articles ?? [],
+      whisperReports: payload.whisperReports ?? [],
+      consents: payload.consents ?? [],
+      opportunities: ws.opportunities ?? [],
+      impactProjects: ws.impactProjects ?? [],
+      expoStands: ws.expoStands ?? [],
       talentPassport: userPassport,
       auditLogs: payload.auditLogs ?? [],
-      notifications: payload.workspace.notifications ?? [],
+      notifications: ws.notifications ?? [],
       emailReceipts: payload.emailReceipts ?? [],
       darkMode: preferredDarkMode ?? prev.darkMode,
     }));
@@ -502,7 +683,6 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
     await loadWorkspaceFromServer();
   }, [dataMode, loadWorkspaceFromServer]);
 
-  // Hydrate real authenticated session from PostgreSQL on startup
   useEffect(() => {
     let savedDark = false;
     try {
@@ -526,19 +706,19 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
         } else {
           setDbStatus("connected");
           setRealAuthUser(null);
-          setState({ ...buildEmptyUnauthenticatedState(), darkMode: savedDark });
+          setState({ ...buildEmptyState(), darkMode: savedDark });
         }
       } catch {
         setDbStatus("error");
         setRealAuthUser(null);
-        setState({ ...buildEmptyUnauthenticatedState(), darkMode: savedDark });
+        setState({ ...buildEmptyState(), darkMode: savedDark });
       } finally {
         setAuthLoading(false);
       }
     })();
   }, [loadWorkspaceFromServer]);
 
-  // Persist production workspace mutations directly to PostgreSQL (debounced)
+  // Persist production operational workspace changes to PostgreSQL
   useEffect(() => {
     if (!workspaceReadyRef.current || !state.isAuthenticated || dataMode !== "production") return;
     if (skipNextSyncRef.current) {
@@ -565,6 +745,11 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
             budgets: state.budgets,
             expenses: state.expenses,
             transactions: state.transactions,
+            equipment: state.equipment,
+            tasks: state.tasks,
+            announcements: state.announcements,
+            surveys: state.surveys,
+            surveyResponses: state.surveyResponses,
             partners: state.partners,
             sponsorNeeds: state.sponsorNeeds,
             articles: state.articles,
@@ -596,6 +781,11 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
     state.budgets,
     state.expenses,
     state.transactions,
+    state.equipment,
+    state.tasks,
+    state.announcements,
+    state.surveys,
+    state.surveyResponses,
     state.partners,
     state.sponsorNeeds,
     state.articles,
@@ -607,7 +797,7 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
     state.auditLogs,
   ]);
 
-  // Persist Super-Admin-only local dev sandbox in sessionStorage (never touches PostgreSQL)
+  // Persist Super-Admin local sandbox ONLY in sessionStorage (zero impact on PostgreSQL)
   useEffect(() => {
     if (dataMode !== "dev_test") return;
     try {
@@ -644,9 +834,7 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const currentUser =
-    state.users.find((u) => u.id === state.currentUserId) ??
-    realAuthUser ??
-    GUEST_PLACEHOLDER_USER;
+    state.users.find((u) => u.id === state.currentUserId) ?? realAuthUser ?? GUEST_PLACEHOLDER_USER;
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((x) => x.id !== id));
@@ -665,42 +853,6 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
     }, 4500);
   }, []);
 
-  const setDataMode = useCallback(
-    (nextMode: DataMode) => {
-      if (nextMode === dataMode) return;
-      if (nextMode === "dev_test") {
-        if (realAuthUser?.role !== "super_admin") {
-          pushToast({
-            tone: "error",
-            title: t("Accès refusé"),
-            detail: t("Le Mode Test Développeur est strictement réservé au Super Administrateur connecté."),
-          });
-          return;
-        }
-        const sandbox = loadDevSandboxState();
-        setDataModeState("dev_test");
-        setState({ ...sandbox, darkMode: state.darkMode });
-        pushToast({
-          tone: "info",
-          title: t("Mode Test Développeur activé"),
-          detail: t("Sandbox locale uniquement — la base PostgreSQL publique reste totalement intacte."),
-        });
-        return;
-      }
-
-      // Return to live PostgreSQL production database
-      setDataModeState("production");
-      loadWorkspaceFromServer(state.darkMode).then(() => {
-        pushToast({
-          tone: "success",
-          title: t("Base PostgreSQL de production active"),
-          detail: t("Reconnecté aux données réelles KEYCE."),
-        });
-      });
-    },
-    [dataMode, realAuthUser, state.darkMode, loadWorkspaceFromServer, pushToast]
-  );
-
   const appendAudit = (
     prev: PersistedState,
     actor: UserAccount,
@@ -709,8 +861,8 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
     entityId: string,
     summary: string,
     severity: AuditLogEntry["severity"] = "info"
-  ): AuditLogEntry[] => {
-    const entry: AuditLogEntry = {
+  ): AuditLogEntry[] => [
+    {
       id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       timestamp: new Date().toISOString(),
       actorId: actor.id,
@@ -721,13 +873,47 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
       entityId,
       summary,
       severity,
-    };
-    return [entry, ...prev.auditLogs];
-  };
+    },
+    ...prev.auditLogs,
+  ];
 
   const toggleDarkMode = useCallback(() => {
     setState((prev) => ({ ...prev, darkMode: !prev.darkMode }));
   }, []);
+
+  const setDataMode = useCallback(
+    (nextMode: DataMode) => {
+      if (nextMode === dataMode) return;
+      if (nextMode === "dev_test") {
+        if (realAuthUser?.role !== "super_admin") {
+          pushToast({
+            tone: "error",
+            title: "Accès refusé",
+            detail: "Le Mode Test Développeur est strictement réservé à l'Administrateur technique connecté.",
+          });
+          return;
+        }
+        const sandbox = loadDevSandboxState();
+        setDataModeState("dev_test");
+        setState({ ...sandbox, darkMode: state.darkMode });
+        pushToast({
+          tone: "info",
+          title: "Mode Test Développeur activé",
+          detail: "Sandbox locale uniquement — la base PostgreSQL publique reste totalement intacte.",
+        });
+        return;
+      }
+      setDataModeState("production");
+      loadWorkspaceFromServer(state.darkMode).then(() => {
+        pushToast({
+          tone: "success",
+          title: "Base PostgreSQL de production active",
+          detail: "Reconnecté aux données réelles IUGEE.",
+        });
+      });
+    },
+    [dataMode, realAuthUser, state.darkMode, loadWorkspaceFromServer, pushToast]
+  );
 
   const switchUser = useCallback(
     (userId: string) => {
@@ -738,7 +924,7 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
       pushToast({
         tone: "info",
         title: t("Session active : {name}", { name: `${target.firstName} ${target.lastName}` }),
-        detail: t("Périmètre RBAC appliqué : {role}", { role: t(target.roleLabel) }),
+        detail: t("Rôle simulé (local) : {role}", { role: t(target.roleLabel) }),
       });
     },
     [dataMode, state.users, pushToast]
@@ -753,42 +939,30 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ email, password, remember }),
         });
-        const data = (await res.json()) as {
-          ok?: boolean;
-          error?: string;
-          code?: string;
-          user?: UserAccount;
-          mustChangePassword?: boolean;
-        };
-
+        const data = await res.json();
         if (!res.ok || !data.ok || !data.user) {
           if (data.code === "DATABASE_NOT_CONFIGURED") setDbStatus("not_configured");
           const msg = data.error || t("Identifiants invalides ou compte introuvable.");
-          pushToast({ tone: "error", title: t("Connexion refusée"), detail: msg });
+          pushToast({ tone: "error", title: "Connexion refusée", detail: msg });
           return { ok: false, message: msg };
         }
-
         await loadWorkspaceFromServer();
         pushToast({
           tone: data.mustChangePassword ? "warning" : "success",
           title: t("Bienvenue {name}", { name: data.user.firstName }),
           detail: data.mustChangePassword
-            ? t("Veuillez personnaliser votre mot de passe initial dans Mon Profil.")
+            ? "Veuillez personnaliser votre mot de passe initial dans Mon Profil."
             : t(data.user.roleLabel),
         });
-        return { ok: true, message: t("Connecté"), mustChangePassword: data.mustChangePassword };
+        return { ok: true, message: "Connecté", mustChangePassword: data.mustChangePassword };
       } catch {
         const msg = t("Impossible de contacter le serveur d'authentification.");
-        pushToast({ tone: "error", title: t("Erreur réseau"), detail: msg });
+        pushToast({ tone: "error", title: "Erreur réseau", detail: msg });
         return { ok: false, message: msg };
       }
     },
     [loadWorkspaceFromServer, pushToast]
   );
-
-  const loginByEmail = useCallback(() => {
-    return { ok: false, message: t("Veuillez vous connecter avec votre email et mot de passe.") };
-  }, []);
 
   const logout = useCallback(async () => {
     try {
@@ -799,8 +973,8 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
     workspaceReadyRef.current = false;
     setRealAuthUser(null);
     setDataModeState("production");
-    setState((prev) => ({ ...buildEmptyUnauthenticatedState(), darkMode: prev.darkMode }));
-    pushToast({ tone: "info", title: t("Session fermée"), detail: t("Vous avez été déconnecté en toute sécurité.") });
+    setState((prev) => ({ ...buildEmptyState(), darkMode: prev.darkMode }));
+    pushToast({ tone: "info", title: "Session fermée", detail: "Déconnexion sécurisée effectuée." });
   }, [pushToast]);
 
   const registerStudentAccount = useCallback(
@@ -809,6 +983,8 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
       lastName: string;
       email: string;
       password?: string;
+      schoolId?: string;
+      schoolName?: string;
       programme: string;
       niveau: string;
     }) => {
@@ -819,23 +995,22 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(input),
         });
-        const data = (await res.json()) as { ok?: boolean; error?: string; user?: UserAccount };
+        const data = await res.json();
         if (!res.ok || !data.ok || !data.user) {
           const msg = data.error || t("Impossible de créer le compte.");
-          pushToast({ tone: "error", title: t("Inscription refusée"), detail: msg });
+          pushToast({ tone: "error", title: "Inscription refusée", detail: msg });
           return { ok: false, message: msg };
         }
-
         await loadWorkspaceFromServer();
         pushToast({
           tone: "success",
-          title: t("Compte étudiant créé"),
-          detail: t("Matricule attribué : {code}", { code: data.user.studentCode ?? "" }),
+          title: "Compte étudiant créé",
+          detail: t("Identifiant attribué : {code}", { code: data.user.studentCode ?? "" }),
         });
-        return { ok: true, message: t("Compte créé") };
+        return { ok: true, message: "Compte créé" };
       } catch {
         const msg = t("Impossible de contacter le serveur d'inscription.");
-        pushToast({ tone: "error", title: t("Erreur réseau"), detail: msg });
+        pushToast({ tone: "error", title: "Erreur réseau", detail: msg });
         return { ok: false, message: msg };
       }
     },
@@ -846,6 +1021,8 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
     async (patch: {
       firstName: string;
       lastName: string;
+      schoolId?: string;
+      schoolName?: string;
       programme?: string;
       niveau?: string;
       organization?: string;
@@ -862,60 +1039,35 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ ...patch, preferredLang: getActiveLang() }),
           });
-          const data = (await res.json()) as { ok?: boolean; error?: string; user?: UserAccount };
+          const data = await res.json();
           if (!res.ok || !data.ok || !data.user) {
-            pushToast({
-              tone: "error",
-              title: t("Mise à jour impossible"),
-              detail: data.error || t("Erreur serveur."),
-            });
+            pushToast({ tone: "error", title: "Mise à jour impossible", detail: data.error });
             return;
           }
-          const updatedUser = data.user;
-          setRealAuthUser(updatedUser);
+          setRealAuthUser(data.user);
           skipNextSyncRef.current = true;
           setState((prev) => ({
             ...prev,
-            users: prev.users.map((u) => (u.id === updatedUser.id ? updatedUser : u)),
+            users: prev.users.map((u) => (u.id === data.user.id ? data.user : u)),
           }));
-          pushToast({
-            tone: "success",
-            title: t("Profil enregistré"),
-            detail: patch.avatarIsPublic
-              ? t("Votre photo et vos informations publiques sont visibles par le campus.")
-              : t("Profil mis à jour (photo masquée aux autres utilisateurs)."),
-          });
+          pushToast({ tone: "success", title: "Profil enregistré" });
           return;
         } catch {
-          pushToast({ tone: "error", title: t("Erreur réseau"), detail: t("Impossible d'enregistrer le profil.") });
+          pushToast({ tone: "error", title: "Erreur réseau" });
           return;
         }
       }
-
       const fn = patch.firstName.trim() || currentUser.firstName;
       const ln = patch.lastName.trim() || currentUser.lastName;
-      const initials = `${fn[0] ?? "K"}${ln[0] ?? "L"}`.toUpperCase();
       setState((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
           u.id === currentUser.id
-            ? {
-                ...u,
-                firstName: fn,
-                lastName: ln,
-                programme: patch.programme?.trim() ?? u.programme,
-                niveau: patch.niveau?.trim() ?? u.niveau,
-                organization: patch.organization?.trim() ?? u.organization,
-                bio: patch.bio?.trim() ?? u.bio,
-                phone: patch.phone?.trim() ?? u.phone,
-                avatarUrl: patch.avatarUrl !== undefined ? patch.avatarUrl : u.avatarUrl,
-                avatarIsPublic: patch.avatarIsPublic,
-                avatarInitials: initials,
-              }
+            ? { ...u, ...patch, firstName: fn, lastName: ln, avatarInitials: `${fn[0] ?? "I"}${ln[0] ?? "L"}`.toUpperCase() }
             : u
         ),
       }));
-      pushToast({ tone: "success", title: t("Profil enregistré") });
+      pushToast({ tone: "success", title: "Profil enregistré (local)" });
     },
     [dataMode, currentUser, pushToast]
   );
@@ -930,206 +1082,216 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ currentPassword, newPassword }),
           });
-          const data = (await res.json()) as { ok?: boolean; error?: string; message?: string };
+          const data = await res.json();
           if (!res.ok || !data.ok) {
             const msg = data.error || t("Impossible de modifier le mot de passe.");
-            pushToast({ tone: "error", title: t("Vérification échouée"), detail: msg });
+            pushToast({ tone: "error", title: "Vérification échouée", detail: msg });
             return { ok: false, message: msg };
           }
           setRealAuthUser((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
           skipNextSyncRef.current = true;
           setState((prev) => ({
             ...prev,
-            users: prev.users.map((u) =>
-              u.id === currentUser.id ? { ...u, mustChangePassword: false } : u
-            ),
+            users: prev.users.map((u) => (u.id === currentUser.id ? { ...u, mustChangePassword: false } : u)),
           }));
-          pushToast({
-            tone: "success",
-            title: t("Mot de passe modifié"),
-            detail: t("Votre nouveau mot de passe sécurisé est enregistré en base de données."),
-          });
-          return { ok: true, message: t("Mot de passe mis à jour.") };
+          pushToast({ tone: "success", title: "Mot de passe modifié" });
+          return { ok: true, message: "Mot de passe mis à jour." };
         } catch {
-          const msg = t("Erreur réseau lors de la modification du mot de passe.");
-          pushToast({ tone: "error", title: t("Erreur réseau"), detail: msg });
-          return { ok: false, message: msg };
+          return { ok: false, message: t("Erreur réseau.") };
         }
       }
-
       const strength = evaluatePasswordStrength(newPassword);
-      if (!strength.valid) {
-        const msg = t("Le nouveau mot de passe doit contenir au moins 8 caractères, 1 majuscule, 1 minuscule et 1 chiffre.");
-        pushToast({ tone: "error", title: t("Mot de passe trop faible"), detail: msg });
-        return { ok: false, message: msg };
-      }
+      if (!strength.valid) return { ok: false, message: t("Mot de passe trop faible.") };
       const { hash, salt } = await hashPasswordSalted(newPassword);
       setState((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
-          u.id === currentUser.id
-            ? { ...u, passwordHash: hash, passwordSalt: salt, mustChangePassword: false }
-            : u
+          u.id === currentUser.id ? { ...u, passwordHash: hash, passwordSalt: salt, mustChangePassword: false } : u
         ),
       }));
-      pushToast({ tone: "success", title: t("Mot de passe modifié") });
-      return { ok: true, message: t("Mot de passe mis à jour.") };
+      pushToast({ tone: "success", title: "Mot de passe modifié (local)" });
+      return { ok: true, message: "OK" };
     },
     [dataMode, currentUser, pushToast]
   );
 
-  const dispatchCredentialsEmail = async (params: {
-    to: string;
-    recipientName: string;
-    roleLabel: string;
-    initialPassword: string;
-    isReset?: boolean;
-  }): Promise<EmailDispatchReceipt> => {
-    const lang = getActiveLang();
-    const loginUrl = typeof window !== "undefined" ? `${window.location.origin}/auth` : "https://keyce-life.vercel.app/auth";
-    try {
-      const res = await fetch("/api/send-credentials", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...params, lang, loginUrl }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          delivered: boolean;
-          deliveryMode: "resend" | "webhook" | "local_preview";
-          subject: string;
-          body: string;
-        };
-        return {
-          id: `mail-${Date.now()}`,
-          to: params.to,
-          recipientName: params.recipientName,
-          roleLabel: params.roleLabel,
-          subject: data.subject,
-          body: data.body,
-          initialPassword: params.initialPassword,
-          deliveryMode: data.deliveryMode,
-          delivered: data.delivered,
-          sentAt: new Date().toISOString(),
-          isReset: params.isReset,
-        };
-      }
-    } catch {
-      // Static mode or offline fallback -> generate transparent preview receipt
-    }
-
-    const subject =
-      lang === "en"
-        ? params.isReset
-          ? "[KEYCE LIFE] Your password has been reset"
-          : "[KEYCE LIFE] Your initial account credentials"
-        : params.isReset
-        ? "[KEYCE LIFE] Réinitialisation de votre mot de passe"
-        : "[KEYCE LIFE] Vos identifiants initiaux de connexion";
-    const body =
-      lang === "en"
-        ? `Hello ${params.recipientName},\n\nRole: ${params.roleLabel}\nLogin email: ${params.to}\nTemporary password: ${params.initialPassword}\nPortal: ${loginUrl}\n\nPlease sign in and change this temporary password in My Profile > Security.`
-        : `Bonjour ${params.recipientName},\n\nRôle : ${params.roleLabel}\nIdentifiant (email) : ${params.to}\nMot de passe initial : ${params.initialPassword}\nPortail : ${loginUrl}\n\nConnectez-vous puis modifiez ce mot de passe dans Mon Profil > Sécurité.`;
-
-    return {
-      id: `mail-${Date.now()}`,
-      to: params.to,
-      recipientName: params.recipientName,
-      roleLabel: params.roleLabel,
-      subject,
-      body,
-      initialPassword: params.initialPassword,
-      deliveryMode: "local_preview",
-      delivered: false,
-      sentAt: new Date().toISOString(),
-      isReset: params.isReset,
-    };
-  };
-
-  const adminCreateUser = useCallback(
-    async (input: {
-      firstName: string;
-      lastName: string;
-      email: string;
-      role: UserRole;
-      programme?: string;
-      niveau?: string;
-      studentCode?: string;
-      organization?: string;
-      managedClubIds?: string[];
-      sendEmail: boolean;
-    }) => {
-      if (currentUser.role !== "super_admin" && currentUser.role !== "bde_president") {
-        const msg = t("Action réservée au Super Administrateur ou au BDE / Président.");
-        pushToast({ tone: "error", title: t("Accès refusé"), detail: msg });
-        return { ok: false, message: msg };
-      }
-
+  const saveConsent = useCallback(
+    async (policyType: ConsentRecord["policyType"], accepted: boolean) => {
       if (dataMode === "production") {
-        try {
-          const res = await fetch("/api/users", {
-            method: "POST",
-            credentials: "include",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...input, lang: getActiveLang() }),
-          });
-          const data = (await res.json()) as {
-            ok?: boolean;
-            error?: string;
-            user?: UserAccount;
-            receipt?: EmailDispatchReceipt;
-          };
-          if (!res.ok || !data.ok || !data.user) {
-            const msg = data.error || t("Impossible de créer l'utilisateur.");
-            pushToast({ tone: "error", title: t("Création impossible"), detail: msg });
-            return { ok: false, message: msg };
-          }
-          const created = data.user;
-          const receipt = data.receipt;
+        const res = await fetch("/api/consents", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ policyType, policyVersion: "2026-2027.1", accepted }),
+        });
+        if (res.ok) {
+          const data = await res.json();
           skipNextSyncRef.current = true;
           setState((prev) => ({
             ...prev,
-            users: [created, ...prev.users],
-            emailReceipts: receipt ? [receipt, ...prev.emailReceipts] : prev.emailReceipts,
+            consents: [data.consent, ...prev.consents.filter((c) => c.policyType !== policyType)],
           }));
-          pushToast({
-            tone: "success",
-            title: t("Utilisateur créé : {name}", { name: `${created.firstName} ${created.lastName}` }),
-            detail: receipt?.delivered
-              ? t("Email d'identifiants initiaux envoyé à {email}.", { email: created.email })
-              : t("Compte enregistré en base PostgreSQL — consultez le reçu d'identifiants."),
-          });
-          return { ok: true, message: t("Utilisateur créé."), receipt };
-        } catch {
-          const msg = t("Erreur réseau lors de la création de l'utilisateur.");
-          pushToast({ tone: "error", title: t("Erreur réseau"), detail: msg });
-          return { ok: false, message: msg };
+          pushToast({ tone: "success", title: accepted ? "Consentement enregistré" : "Consentement retiré" });
         }
+        return;
       }
+      const c: ConsentRecord = {
+        id: `cns-${policyType}`,
+        policyType,
+        policyVersion: "2026-2027.1",
+        accepted,
+        acceptedAt: new Date().toISOString(),
+        revokedAt: accepted ? null : new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        consents: [c, ...prev.consents.filter((x) => x.policyType !== policyType)],
+      }));
+      pushToast({ tone: "success", title: accepted ? "Consentement enregistré" : "Consentement retiré" });
+    },
+    [dataMode, pushToast]
+  );
 
-      const cleanEmail = input.email.trim().toLowerCase();
-      if (state.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
-        const msg = t("Un compte existe déjà avec cette adresse email.");
-        pushToast({ tone: "error", title: t("Email déjà utilisé"), detail: msg });
-        return { ok: false, message: msg };
+  // ---- Schools CRUD ----
+  const adminCreateSchool = useCallback(
+    async (input: {
+      code: string;
+      name: string;
+      campus: string;
+      description?: string;
+      directorName?: string;
+      studentCountEstimate?: number;
+    }) => {
+      if (!canManageSchools(currentUser.role)) {
+        return { ok: false, message: t("Action réservée à la direction / administration.") };
       }
-      const initialPassword = generateSecurePassword(12);
-      const { hash, salt } = await hashPasswordSalted(initialPassword);
-      const fn = input.firstName.trim();
-      const ln = input.lastName.trim();
-      const newUser: UserAccount = {
+      if (dataMode === "production") {
+        const res = await fetch("/api/schools", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          pushToast({ tone: "error", title: "Création impossible", detail: data.error });
+          return { ok: false, message: data.error || "Erreur" };
+        }
+        skipNextSyncRef.current = true;
+        setState((prev) => ({ ...prev, schools: [...prev.schools, data.school] }));
+        pushToast({ tone: "success", title: "École IUGEE enregistrée", detail: data.school.name });
+        return { ok: true, message: "OK" };
+      }
+      const sch: School = {
+        id: `sch-${Date.now().toString(36)}`,
+        code: input.code.toUpperCase(),
+        name: input.name,
+        campus: input.campus || "Yaoundé",
+        description: input.description || "",
+        directorName: input.directorName || "",
+        studentCountEstimate: input.studentCountEstimate || 0,
+        status: "active",
+      };
+      setState((prev) => ({ ...prev, schools: [...prev.schools, sch] }));
+      pushToast({ tone: "success", title: "École ajoutée (local)" });
+      return { ok: true, message: "OK" };
+    },
+    [dataMode, currentUser.role, pushToast]
+  );
+
+  const adminUpdateSchool = useCallback(
+    async (id: string, patch: Partial<School>) => {
+      if (!canManageSchools(currentUser.role)) return { ok: false, message: t("Accès refusé.") };
+      if (dataMode === "production") {
+        const res = await fetch("/api/schools", {
+          method: "PATCH",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, ...patch }),
+        });
+        const data = await res.json();
+        if (!res.ok) return { ok: false, message: data.error || "Erreur" };
+        skipNextSyncRef.current = true;
+        setState((prev) => ({
+          ...prev,
+          schools: prev.schools.map((s) => (s.id === id ? data.school : s)),
+        }));
+        pushToast({ tone: "success", title: "École mise à jour" });
+        return { ok: true, message: "OK" };
+      }
+      setState((prev) => ({ ...prev, schools: prev.schools.map((s) => (s.id === id ? { ...s, ...patch } : s)) }));
+      pushToast({ tone: "success", title: "École mise à jour (local)" });
+      return { ok: true, message: "OK" };
+    },
+    [dataMode, currentUser.role, pushToast]
+  );
+
+  const adminDeleteSchool = useCallback(
+    async (id: string) => {
+      if (currentUser.role !== "super_admin" && currentUser.role !== "institution_admin") {
+        return { ok: false, message: t("Suppression réservée à l'administrateur.") };
+      }
+      if (dataMode === "production") {
+        const res = await fetch(`/api/schools?id=${encodeURIComponent(id)}`, {
+          method: "DELETE",
+          credentials: "include",
+        });
+        if (!res.ok) return { ok: false, message: "Erreur suppression" };
+      }
+      skipNextSyncRef.current = dataMode === "production";
+      setState((prev) => ({ ...prev, schools: prev.schools.filter((s) => s.id !== id) }));
+      pushToast({ tone: "warning", title: "École supprimée" });
+      return { ok: true, message: "OK" };
+    },
+    [dataMode, currentUser.role, pushToast]
+  );
+
+  // ---- Users CRUD ----
+  const adminCreateUser = useCallback(
+    async (input: Parameters<IugeeLifeContextValue["adminCreateUser"]>[0]) => {
+      if (!canManageUsers(currentUser.role)) {
+        return { ok: false, message: t("Action réservée à l'administrateur.") };
+      }
+      if (dataMode === "production") {
+        const res = await fetch("/api/users", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...input, lang: getActiveLang() }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          pushToast({ tone: "error", title: "Création impossible", detail: data.error });
+          return { ok: false, message: data.error || "Erreur" };
+        }
+        skipNextSyncRef.current = true;
+        setState((prev) => ({
+          ...prev,
+          users: [data.user, ...prev.users],
+          emailReceipts: data.receipt ? [data.receipt, ...prev.emailReceipts] : prev.emailReceipts,
+        }));
+        pushToast({
+          tone: "success",
+          title: t("Utilisateur créé : {name}", { name: `${data.user.firstName} ${data.user.lastName}` }),
+          detail: data.receipt?.delivered
+            ? t("Email envoyé automatiquement ({mode}).", { mode: data.receipt.deliveryMode })
+            : "Compte enregistré — consultez le reçu d'identifiants.",
+        });
+        return { ok: true, message: "OK", receipt: data.receipt };
+      }
+      const pwd = generateSecurePassword(12);
+      const { hash, salt } = await hashPasswordSalted(pwd);
+      const u: UserAccount = {
         id: `u-${Date.now().toString(36)}`,
-        email: cleanEmail,
-        firstName: fn,
-        lastName: ln,
+        email: input.email.trim().toLowerCase(),
+        firstName: input.firstName.trim(),
+        lastName: input.lastName.trim(),
         role: input.role,
         roleLabel: ROLE_LABELS[input.role],
-        programme: input.programme?.trim() || "",
-        niveau: input.niveau?.trim() || "",
-        studentCode:
-          input.studentCode?.trim() ||
-          (input.role === "student" ? `KYC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}` : ""),
-        organization: input.organization?.trim() || "",
+        schoolId: input.schoolId || "",
+        schoolName: input.schoolName || "",
+        programme: input.programme || "",
+        niveau: input.niveau || "",
         managedClubIds: input.managedClubIds ?? [],
         avatarIsPublic: true,
         mustChangePassword: true,
@@ -1137,932 +1299,1189 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
         passwordSalt: salt,
         isActive: true,
         emailVerified: true,
-        avatarInitials: `${fn[0] ?? "K"}${ln[0] ?? "L"}`.toUpperCase(),
+        avatarInitials: `${input.firstName[0] ?? "I"}${input.lastName[0] ?? "L"}`.toUpperCase(),
         accentColor: ROLE_COLORS[input.role],
         createdAt: new Date().toISOString(),
       };
-      const receipt = await dispatchCredentialsEmail({
-        to: cleanEmail,
-        recipientName: `${fn} ${ln}`,
-        roleLabel: t(ROLE_LABELS[input.role]),
-        initialPassword,
-        isReset: false,
-      });
-      setState((prev) => ({
-        ...prev,
-        users: [newUser, ...prev.users],
-        emailReceipts: [receipt, ...prev.emailReceipts],
-      }));
-      pushToast({ tone: "success", title: t("Utilisateur créé (Mode Test Dev)") });
-      return { ok: true, message: t("Utilisateur créé."), receipt };
+      const receipt: EmailDispatchReceipt = {
+        id: `mail-${Date.now()}`,
+        to: u.email,
+        recipientName: `${u.firstName} ${u.lastName}`,
+        roleLabel: t(u.roleLabel),
+        subject: "[IUGEE LIFE] Identifiants (Mode Test Dev)",
+        body: `Email : ${u.email}\nMot de passe temporaire : ${pwd}`,
+        initialPassword: pwd,
+        deliveryMode: "local_preview",
+        delivered: false,
+        sentAt: new Date().toISOString(),
+      };
+      setState((prev) => ({ ...prev, users: [u, ...prev.users], emailReceipts: [receipt, ...prev.emailReceipts] }));
+      pushToast({ tone: "success", title: "Utilisateur créé (Mode Test Dev)" });
+      return { ok: true, message: "OK", receipt };
     },
-    [dataMode, currentUser, state.users, pushToast]
+    [dataMode, currentUser.role, pushToast]
   );
 
   const adminUpdateUser = useCallback(
-    async (
-      userId: string,
-      patch: {
-        firstName: string;
-        lastName: string;
-        email: string;
-        role: UserRole;
-        programme?: string;
-        niveau?: string;
-        organization?: string;
-        managedClubIds?: string[];
-        isActive: boolean;
-      }
-    ) => {
-      if (currentUser.role !== "super_admin" && currentUser.role !== "bde_president") {
-        return { ok: false, message: t("Action réservée à l'administrateur.") };
-      }
-
+    async (userId: string, patch: Parameters<IugeeLifeContextValue["adminUpdateUser"]>[1]) => {
+      if (!canManageUsers(currentUser.role)) return { ok: false, message: t("Accès refusé.") };
       if (dataMode === "production") {
-        try {
-          const res = await fetch(`/api/users/${encodeURIComponent(userId)}`, {
-            method: "PATCH",
-            credentials: "include",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(patch),
-          });
-          const data = (await res.json()) as { ok?: boolean; error?: string; user?: UserAccount };
-          if (!res.ok || !data.ok || !data.user) {
-            const msg = data.error || t("Impossible de modifier le compte.");
-            pushToast({ tone: "error", title: t("Modification refusée"), detail: msg });
-            return { ok: false, message: msg };
-          }
-          const updated = data.user;
-          if (updated.id === realAuthUser?.id) setRealAuthUser(updated);
-          skipNextSyncRef.current = true;
-          setState((prev) => ({
-            ...prev,
-            users: prev.users.map((u) => (u.id === userId ? updated : u)),
-          }));
-          pushToast({ tone: "success", title: t("Compte utilisateur mis à jour") });
-          return { ok: true, message: t("Modifié") };
-        } catch {
-          const msg = t("Erreur réseau lors de la modification.");
-          pushToast({ tone: "error", title: t("Erreur réseau"), detail: msg });
-          return { ok: false, message: msg };
+        const res = await fetch(`/api/users/${encodeURIComponent(userId)}`, {
+          method: "PATCH",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          pushToast({ tone: "error", title: "Modification refusée", detail: data.error });
+          return { ok: false, message: data.error || "Erreur" };
         }
+        if (data.user.id === realAuthUser?.id) setRealAuthUser(data.user);
+        skipNextSyncRef.current = true;
+        setState((prev) => ({ ...prev, users: prev.users.map((u) => (u.id === userId ? data.user : u)) }));
+        pushToast({ tone: "success", title: "Compte utilisateur mis à jour" });
+        return { ok: true, message: "OK" };
       }
-
-      if (userId === currentUser.id && !patch.isActive) {
-        const msg = t("Vous ne pouvez pas désactiver votre propre compte administrateur.");
-        pushToast({ tone: "error", title: t("Sécurité"), detail: msg });
-        return { ok: false, message: msg };
-      }
-      const cleanEmail = patch.email.trim().toLowerCase();
-      if (state.users.some((u) => u.id !== userId && u.email.toLowerCase() === cleanEmail)) {
-        const msg = t("Cette adresse email est déjà utilisée par un autre compte.");
-        pushToast({ tone: "error", title: t("Conflit email"), detail: msg });
-        return { ok: false, message: msg };
-      }
-      const fn = patch.firstName.trim();
-      const ln = patch.lastName.trim();
       setState((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
           u.id === userId
-            ? {
-                ...u,
-                firstName: fn,
-                lastName: ln,
-                email: cleanEmail,
-                role: patch.role,
-                roleLabel: ROLE_LABELS[patch.role],
-                programme: patch.programme?.trim() ?? u.programme,
-                niveau: patch.niveau?.trim() ?? u.niveau,
-                organization: patch.organization?.trim() ?? u.organization,
-                managedClubIds: patch.managedClubIds ?? u.managedClubIds,
-                isActive: patch.isActive,
-                avatarInitials: `${fn[0] ?? "K"}${ln[0] ?? "L"}`.toUpperCase(),
-                accentColor: ROLE_COLORS[patch.role],
-              }
+            ? { ...u, ...patch, roleLabel: ROLE_LABELS[patch.role], accentColor: ROLE_COLORS[patch.role] }
             : u
         ),
       }));
-      pushToast({ tone: "success", title: t("Compte utilisateur mis à jour") });
-      return { ok: true, message: t("Modifié") };
+      pushToast({ tone: "success", title: "Compte mis à jour (local)" });
+      return { ok: true, message: "OK" };
     },
-    [dataMode, currentUser, realAuthUser, state.users, pushToast]
+    [dataMode, currentUser.role, realAuthUser, pushToast]
   );
 
   const adminDeleteUser = useCallback(
     async (userId: string) => {
       if (currentUser.role !== "super_admin") {
-        const msg = t("Seul le Super Administrateur peut supprimer un compte.");
-        pushToast({ tone: "error", title: t("Accès refusé"), detail: msg });
-        return { ok: false, message: msg };
+        return { ok: false, message: t("Seul l'Administrateur technique peut supprimer un compte.") };
       }
-      if (userId === currentUser.id) {
-        const msg = t("Vous ne pouvez pas supprimer votre propre compte super administrateur.");
-        pushToast({ tone: "error", title: t("Sécurité"), detail: msg });
-        return { ok: false, message: msg };
-      }
-
+      if (userId === currentUser.id) return { ok: false, message: t("Impossible de supprimer votre propre compte.") };
       if (dataMode === "production") {
-        try {
-          const res = await fetch(`/api/users/${encodeURIComponent(userId)}`, {
-            method: "DELETE",
-            credentials: "include",
-          });
-          const data = (await res.json()) as { ok?: boolean; error?: string };
-          if (!res.ok || !data.ok) {
-            const msg = data.error || t("Suppression impossible.");
-            pushToast({ tone: "error", title: t("Erreur"), detail: msg });
-            return { ok: false, message: msg };
-          }
-          const target = state.users.find((u) => u.id === userId);
-          skipNextSyncRef.current = true;
-          setState((prev) => ({
-            ...prev,
-            users: prev.users.filter((u) => u.id !== userId),
-          }));
-          pushToast({ tone: "warning", title: t("Compte supprimé"), detail: target?.email });
-          return { ok: true, message: t("Supprimé") };
-        } catch {
-          const msg = t("Erreur réseau lors de la suppression.");
-          pushToast({ tone: "error", title: t("Erreur réseau"), detail: msg });
-          return { ok: false, message: msg };
-        }
+        const res = await fetch(`/api/users/${encodeURIComponent(userId)}`, {
+          method: "DELETE",
+          credentials: "include",
+        });
+        if (!res.ok) return { ok: false, message: "Erreur suppression" };
+        skipNextSyncRef.current = true;
       }
-
-      const target = state.users.find((u) => u.id === userId);
-      if (!target) return { ok: false, message: t("Utilisateur introuvable.") };
-      setState((prev) => ({
-        ...prev,
-        users: prev.users.filter((u) => u.id !== userId),
-      }));
-      pushToast({ tone: "warning", title: t("Compte supprimé"), detail: target.email });
-      return { ok: true, message: t("Supprimé") };
+      setState((prev) => ({ ...prev, users: prev.users.filter((u) => u.id !== userId) }));
+      pushToast({ tone: "warning", title: "Compte supprimé" });
+      return { ok: true, message: "OK" };
     },
-    [dataMode, currentUser, state.users, pushToast]
+    [dataMode, currentUser, pushToast]
   );
 
   const adminResetUserPassword = useCallback(
     async (userId: string) => {
-      if (currentUser.role !== "super_admin" && currentUser.role !== "bde_president") {
-        return { ok: false, message: t("Accès refusé.") };
-      }
-
+      if (!canManageUsers(currentUser.role)) return { ok: false, message: t("Accès refusé.") };
       if (dataMode === "production") {
-        try {
-          const res = await fetch(`/api/users/${encodeURIComponent(userId)}/reset-password`, {
-            method: "POST",
-            credentials: "include",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ lang: getActiveLang() }),
-          });
-          const data = (await res.json()) as {
-            ok?: boolean;
-            error?: string;
-            receipt?: EmailDispatchReceipt;
-          };
-          if (!res.ok || !data.ok || !data.receipt) {
-            const msg = data.error || t("Impossible de réinitialiser le mot de passe.");
-            pushToast({ tone: "error", title: t("Erreur"), detail: msg });
-            return { ok: false, message: msg };
-          }
-          const receipt = data.receipt;
-          skipNextSyncRef.current = true;
-          setState((prev) => ({
-            ...prev,
-            users: prev.users.map((u) =>
-              u.id === userId
-                ? { ...u, mustChangePassword: true, failedLoginAttempts: 0, lockedUntil: null }
-                : u
-            ),
-            emailReceipts: [receipt, ...prev.emailReceipts],
-          }));
-          pushToast({
-            tone: "success",
-            title: t("Mot de passe réinitialisé"),
-            detail: receipt.delivered
-              ? t("Nouveaux identifiants envoyés par email à {email}.", { email: receipt.to })
-              : t("Nouveau mot de passe enregistré en base — consultez le reçu email."),
-          });
-          return { ok: true, message: t("Réinitialisé"), receipt };
-        } catch {
-          const msg = t("Erreur réseau lors de la réinitialisation.");
-          pushToast({ tone: "error", title: t("Erreur réseau"), detail: msg });
-          return { ok: false, message: msg };
+        const res = await fetch(`/api/users/${encodeURIComponent(userId)}/reset-password`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lang: getActiveLang() }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          pushToast({ tone: "error", title: "Réinitialisation échouée", detail: data.error });
+          return { ok: false, message: data.error || "Erreur" };
         }
+        skipNextSyncRef.current = true;
+        setState((prev) => ({
+          ...prev,
+          users: prev.users.map((u) =>
+            u.id === userId ? { ...u, mustChangePassword: true, failedLoginAttempts: 0, lockedUntil: null } : u
+          ),
+          emailReceipts: [data.receipt, ...prev.emailReceipts],
+        }));
+        pushToast({
+          tone: "success",
+          title: "Mot de passe réinitialisé",
+          detail: data.receipt?.delivered ? t("Email envoyé à {email}.", { email: data.receipt.to }) : "Reçu généré.",
+        });
+        return { ok: true, message: "OK", receipt: data.receipt };
       }
-
-      const target = state.users.find((u) => u.id === userId);
-      if (!target) return { ok: false, message: t("Utilisateur introuvable.") };
       const nextPwd = generateSecurePassword(12);
-      const { hash, salt } = await hashPasswordSalted(nextPwd);
-      const receipt = await dispatchCredentialsEmail({
+      const target = state.users.find((u) => u.id === userId);
+      if (!target) return { ok: false, message: "Introuvable" };
+      const receipt: EmailDispatchReceipt = {
+        id: `mail-${Date.now()}`,
         to: target.email,
         recipientName: `${target.firstName} ${target.lastName}`,
         roleLabel: t(target.roleLabel),
+        subject: "[IUGEE LIFE] Réinitialisation (Mode Test Dev)",
+        body: `Nouveau mot de passe : ${nextPwd}`,
         initialPassword: nextPwd,
+        deliveryMode: "local_preview",
+        delivered: false,
+        sentAt: new Date().toISOString(),
         isReset: true,
-      });
-      setState((prev) => ({
-        ...prev,
-        users: prev.users.map((u) =>
-          u.id === userId
-            ? { ...u, passwordHash: hash, passwordSalt: salt, mustChangePassword: true, failedLoginAttempts: 0, lockedUntil: null }
-            : u
-        ),
-        emailReceipts: [receipt, ...prev.emailReceipts],
-      }));
-      pushToast({ tone: "success", title: t("Mot de passe réinitialisé (Mode Test Dev)") });
-      return { ok: true, message: t("Réinitialisé"), receipt };
+      };
+      setState((prev) => ({ ...prev, emailReceipts: [receipt, ...prev.emailReceipts] }));
+      return { ok: true, message: "OK", receipt };
     },
-    [dataMode, currentUser, state.users, pushToast]
+    [dataMode, currentUser.role, state.users, pushToast]
   );
 
-  const updateUserRole = useCallback(
-    (userId: string, newRole: UserRole) => {
-      if (currentUser.role !== "super_admin") {
-        pushToast({ tone: "error", title: t("Action réservée"), detail: t("Seul le Super Administrateur peut modifier les rôles.") });
-        return;
+  // ---- Clubs CRUD ----
+  const proposeClub: IugeeLifeContextValue["proposeClub"] = useCallback(
+    (input) => {
+      if (!input.name.trim() || !input.mission.trim()) {
+        return { ok: false, message: t("Nom et mission requis.") };
       }
-      setState((prev) => {
-        const target = prev.users.find((u) => u.id === userId);
-        if (!target) return prev;
-        return {
-          ...prev,
-          users: prev.users.map((u) =>
-            u.id === userId
-              ? { ...u, role: newRole, roleLabel: ROLE_LABELS[newRole], accentColor: ROLE_COLORS[newRole] }
-              : u
-          ),
-          auditLogs: appendAudit(
-            prev,
-            currentUser,
-            "USER_ROLE_CHANGED",
-            "User",
-            userId,
-            t("Rôle de {name} changé de {oldRole} vers {newRole}", {
-              name: `${target.firstName} ${target.lastName}`,
-              oldRole: target.role,
-              newRole,
-            }),
-            "security"
-          ),
-        };
-      });
-      pushToast({ tone: "success", title: t("Rôle mis à jour"), detail: t("Changement journalisé dans l'audit.") });
-    },
-    [currentUser, pushToast]
-  );
-
-  // --- Clubs ---
-  const proposeClub = useCallback(
-    (input: {
-      name: string;
-      tagline: string;
-      mission: string;
-      description: string;
-      dimension: ClubDimension;
-      mentorName: string;
-      annualFeeFcfa: number;
-      estimatedBudgetFcfa: number;
-      charterSummary: string;
-      programLines: string[];
-    }) => {
-      const slug = input.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-      if (state.clubs.some((c) => c.slug === slug)) {
-        pushToast({ tone: "error", title: t("Nom déjà utilisé"), detail: t("Un club portant un nom similaire existe déjà.") });
-        return { ok: false, message: t("Un club similaire existe déjà.") };
-      }
-      const id = `club-${slug}-${Date.now().toString(36)}`;
-      const autoActive = currentUser.role === "super_admin" || currentUser.role === "bde_president";
+      const id = `club-${Date.now().toString(36)}`;
+      const slug = input.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
       const newClub: Club = {
         id,
-        slug,
-        name: input.name.trim().toUpperCase(),
-        tagline: input.tagline.trim(),
+        slug: slug || id,
+        name: input.name.trim(),
+        tagline: input.tagline.trim() || input.mission.trim().slice(0, 72),
         mission: input.mission.trim(),
-        description: input.description.trim(),
+        description: input.description.trim() || input.mission.trim(),
         dimension: input.dimension,
-        status: autoActive ? "active" : "submitted",
-        isPilot: false,
+        status: isGovernance(currentUser.role) ? "pilot" : "submitted",
+        isPilot: isGovernance(currentUser.role),
+        schoolScope: input.schoolScope ?? [],
         presidentName: `${currentUser.firstName} ${currentUser.lastName}`,
-        treasurerName: "À confirmer après validation",
-        mentorName: input.mentorName.trim() || "Référent en cours de prospection",
-        meetingSlot: "Vendredi 14h00 - 15h30",
-        room: "À attribuer par la coordination",
-        annualFeeFcfa: Math.max(0, Math.round(input.annualFeeFcfa)),
-        estimatedBudgetFcfa: Math.max(0, Math.round(input.estimatedBudgetFcfa)),
+        treasurerName: "À désigner",
+        mentorName: input.mentorName.trim() || "À désigner",
+        meetingSlot: input.meetingSlot?.trim() || "Vendredi 13h30 – 15h00",
+        room: input.room?.trim() || "À définir",
+        capacity: input.capacity || 40,
+        visibility: "public",
+        annualFeeFcfa: Math.max(0, input.annualFeeFcfa),
+        estimatedBudgetFcfa: Math.max(0, input.estimatedBudgetFcfa),
         memberCount: 1,
         femaleParticipationPct: 50,
-        charterSummary: input.charterSummary.trim(),
+        charterSummary: input.charterSummary.trim() || "Charte inclusive inter-écoles IUGEE LIFE.",
         program8To12Weeks: input.programLines.filter(Boolean),
-        activitiesExamples: input.programLines.slice(0, 3),
-        partnerTargets: ["À prospecter avec la coordination"],
+        activitiesExamples: [input.tagline.trim()].filter(Boolean),
+        partnerTargets: [],
         tags: [input.dimension],
-        health: { activities: 80, attendance: 80, deliverables: 80, finance: 90 },
+        health: { activities: 60, attendance: 60, deliverables: 60, finance: 80 },
+        quarterlyReviews: [],
         decisionHistory: [
           {
             id: `dec-${Date.now()}`,
-            action: autoActive ? "approve" : "submitted",
+            action: isGovernance(currentUser.role) ? "Créé en pilote" : "Proposé",
             actorName: `${currentUser.firstName} ${currentUser.lastName}`,
             actorRole: currentUser.role,
-            comment: autoActive ? "Club créé et activé par la gouvernance." : "Proposition de création de club soumise pour examen.",
+            comment: "Soumission initiale via IUGEE LIFE.",
             at: new Date().toISOString(),
           },
         ],
         createdByUserId: currentUser.id,
-        foundedAt: autoActive ? new Date().toISOString().slice(0, 10) : undefined,
       };
       setState((prev) => ({
         ...prev,
         clubs: [newClub, ...prev.clubs],
-        budgets:
-          autoActive && newClub.estimatedBudgetFcfa > 0
-            ? [
-                {
-                  id: `bud-${id}`,
-                  clubId: id,
-                  clubName: newClub.name,
-                  period: "2026-2027 S1",
-                  approvedFcfa: newClub.estimatedBudgetFcfa,
-                  committedFcfa: 0,
-                  paidFcfa: 0,
-                },
-                ...prev.budgets,
-              ]
-            : prev.budgets,
         auditLogs: appendAudit(
           prev,
           currentUser,
-          autoActive ? "CLUB_APPROVED" : "CLUB_SUBMITTED",
+          "CLUB_CREATED",
           "Club",
           id,
-          t("Club {name} enregistré", { name: newClub.name }),
+          `Club « ${newClub.name} » (${newClub.status}) créé`,
           "governance"
         ),
       }));
-      pushToast({
-        tone: "success",
-        title: autoActive ? t("Club créé et activé") : t("Proposition soumise"),
-        detail: autoActive ? `${newClub.name} est désormais ouvert aux adhésions.` : t("{name} est transmis à la coordinatrice.", { name: newClub.name }),
-      });
-      return { ok: true, message: t("Proposition enregistrée") };
+      pushToast({ tone: "success", title: "Club enregistré", detail: newClub.name });
+      return { ok: true, message: "OK" };
+    },
+    [currentUser, pushToast]
+  );
+
+  const updateClub: IugeeLifeContextValue["updateClub"] = useCallback(
+    (clubId, patch) => {
+      const target = state.clubs.find((c) => c.id === clubId);
+      if (!target) return { ok: false, message: "Club introuvable." };
+      if (!canEditClub(currentUser, target)) {
+        pushToast({ tone: "error", title: "Accès refusé", detail: "Vous ne pouvez modifier que vos propres clubs." });
+        return { ok: false, message: "Accès refusé." };
+      }
+      setState((prev) => ({
+        ...prev,
+        clubs: prev.clubs.map((c) => (c.id === clubId ? { ...c, ...patch } : c)),
+        auditLogs: appendAudit(prev, currentUser, "CLUB_UPDATED", "Club", clubId, `Club « ${target.name} » modifié`, "governance"),
+      }));
+      pushToast({ tone: "success", title: "Fiche du club mise à jour" });
+      return { ok: true, message: "OK" };
     },
     [state.clubs, currentUser, pushToast]
   );
 
-  const reviewClubByCoordinator = useCallback(
-    (clubId: string, decision: "recommend" | "request_changes", comment: string) => {
-      if (!canReviewClub(currentUser.role)) {
-        pushToast({ tone: "error", title: t("Accès refusé"), detail: t("Action réservée à la coordinatrice ou au super admin.") });
-        return;
-      }
-      setState((prev) => {
-        const club = prev.clubs.find((c) => c.id === clubId);
-        if (!club) return prev;
-        const nextStatus = decision === "recommend" ? "coordinator_reviewed" : "changes_requested";
-        return {
-          ...prev,
-          clubs: prev.clubs.map((c) =>
-            c.id === clubId
-              ? {
-                  ...c,
-                  status: nextStatus,
-                  decisionHistory: [
-                    ...c.decisionHistory,
-                    {
-                      id: `dec-${Date.now()}`,
-                      action: decision,
-                      actorName: `${currentUser.firstName} ${currentUser.lastName}`,
-                      actorRole: currentUser.role,
-                      comment: comment || (decision === "recommend" ? "Dossier complet recommandé au BDE" : "Corrections demandées"),
-                      at: new Date().toISOString(),
-                    },
-                  ],
-                }
-              : c
-          ),
-          auditLogs: appendAudit(
-            prev,
-            currentUser,
-            decision === "recommend" ? "CLUB_COORDINATOR_RECOMMENDED" : "CLUB_CHANGES_REQUESTED",
-            "Club",
-            clubId,
-            `${club.name} : ${comment || decision}`,
-            "governance"
-          ),
-        };
-      });
-      pushToast({
-        tone: "success",
-        title: decision === "recommend" ? t("Club recommandé au BDE") : t("Corrections demandées"),
-        detail: t("Décision ajoutée à l'historique et au journal d'audit."),
-      });
-    },
-    [currentUser, pushToast]
-  );
-
-  const decideClubByBde = useCallback(
-    (clubId: string, decision: "approve" | "reject" | "suspend" | "archive", comment: string) => {
+  const deleteClub: IugeeLifeContextValue["deleteClub"] = useCallback(
+    (clubId) => {
       if (!canApproveClub(currentUser.role)) {
-        pushToast({ tone: "error", title: t("Permission insuffisante"), detail: t("Seul le BDE / Président ou Super Admin peut statuer.") });
-        return;
+        pushToast({ tone: "error", title: "Accès refusé", detail: "Suppression réservée à la gouvernance." });
+        return { ok: false, message: "Accès refusé." };
       }
-      const statusMap = { approve: "active", reject: "rejected", suspend: "suspended", archive: "archived" } as const;
-      setState((prev) => {
-        const club = prev.clubs.find((c) => c.id === clubId);
-        if (!club) return prev;
-        const nextStatus = statusMap[decision];
-        const hasBudget = prev.budgets.some((b) => b.clubId === clubId);
-        const nextBudgets =
-          decision === "approve" && !hasBudget
-            ? [
-                ...prev.budgets,
-                {
-                  id: `bud-${clubId}`,
-                  clubId,
-                  clubName: club.name,
-                  period: "2026-2027 S1",
-                  approvedFcfa: club.estimatedBudgetFcfa || 150000,
-                  committedFcfa: 0,
-                  paidFcfa: 0,
-                },
-              ]
-            : prev.budgets;
+      const target = state.clubs.find((c) => c.id === clubId);
+      setState((prev) => ({
+        ...prev,
+        clubs: prev.clubs.filter((c) => c.id !== clubId),
+        auditLogs: appendAudit(prev, currentUser, "CLUB_DELETED", "Club", clubId, `Club « ${target?.name ?? clubId} » supprimé`, "security"),
+      }));
+      pushToast({ tone: "warning", title: "Club supprimé" });
+      return { ok: true, message: "OK" };
+    },
+    [state.clubs, currentUser, pushToast]
+  );
 
-        return {
-          ...prev,
-          clubs: prev.clubs.map((c) =>
-            c.id === clubId
-              ? {
-                  ...c,
-                  status: nextStatus,
-                  foundedAt: decision === "approve" ? c.foundedAt || new Date().toISOString().slice(0, 10) : c.foundedAt,
-                  decisionHistory: [
-                    ...c.decisionHistory,
-                    {
-                      id: `dec-${Date.now()}`,
-                      action: decision,
-                      actorName: `${currentUser.firstName} ${currentUser.lastName}`,
-                      actorRole: currentUser.role,
-                      comment: comment || `Décision institutionnelle : ${decision}`,
-                      at: new Date().toISOString(),
-                    },
-                  ],
-                }
-              : c
-          ),
-          budgets: nextBudgets,
-          auditLogs: appendAudit(prev, currentUser, `CLUB_${decision.toUpperCase()}`, "Club", clubId, `Statut ${nextStatus} appliqué sur ${club.name}`, "governance"),
-        };
-      });
-      pushToast({ tone: "success", title: t("Décision institutionnelle enregistrée"), detail: t("Statut du club et audit mis à jour.") });
+  const reviewClubByCoordinator: IugeeLifeContextValue["reviewClubByCoordinator"] = useCallback(
+    (clubId, decision, comment) => {
+      if (!canReviewClub(currentUser.role)) return;
+      const nextStatus: ClubStatus = decision === "recommend" ? "coordinator_reviewed" : "changes_requested";
+      setState((prev) => ({
+        ...prev,
+        clubs: prev.clubs.map((c) =>
+          c.id === clubId
+            ? {
+                ...c,
+                status: nextStatus,
+                decisionHistory: [
+                  ...c.decisionHistory,
+                  {
+                    id: `dec-${Date.now()}`,
+                    action: decision === "recommend" ? "Recommandé par la coordination" : "Corrections demandées",
+                    actorName: `${currentUser.firstName} ${currentUser.lastName}`,
+                    actorRole: currentUser.role,
+                    comment: comment.trim() || "Avis enregistré.",
+                    at: new Date().toISOString(),
+                  },
+                ],
+              }
+            : c
+        ),
+        auditLogs: appendAudit(prev, currentUser, "CLUB_REVIEWED", "Club", clubId, `Décision coordination : ${decision}`, "governance"),
+      }));
+      pushToast({ tone: "success", title: decision === "recommend" ? "Club recommandé" : "Corrections demandées" });
     },
     [currentUser, pushToast]
   );
 
-  // --- Memberships ---
-  const joinClub = useCallback(
-    (clubId: string, paymentReference: string, scholarshipRequested: boolean) => {
-      const club = state.clubs.find((c) => c.id === clubId && c.status === "active");
-      if (!club) {
-        pushToast({ tone: "error", title: t("Adhésion impossible"), detail: t("Ce club n'est pas encore actif.") });
-        return;
-      }
-      if (state.memberships.some((m) => m.clubId === clubId && m.studentId === currentUser.id)) {
-        pushToast({ tone: "warning", title: t("Déjà inscrit"), detail: t("Vous avez déjà une adhésion pour {name}.", { name: club.name }) });
-        return;
-      }
-      const needsFee = club.annualFeeFcfa > 0 && !scholarshipRequested;
-      const newMembership: Membership = {
-        id: `mem-${Date.now()}`,
-        studentId: currentUser.id,
-        studentName: `${currentUser.firstName} ${currentUser.lastName}`,
-        clubId: club.id,
-        clubName: club.name,
-        status: needsFee ? "pending" : "active",
-        feeStatus: needsFee ? "pending_verification" : "not_required",
-        declaredAmountFcfa: needsFee ? club.annualFeeFcfa : 0,
-        paymentReference: paymentReference.trim() || (scholarshipRequested ? "DEMANDE-EXONERATION" : "DECLARATION-MANUELLE"),
-        scholarshipRequested,
-        receiptNumber: needsFee ? undefined : `REC-KL-${Math.floor(100000 + Math.random() * 900000)}`,
-        joinedAt: new Date().toISOString(),
-        expiresAt: "2027-07-31",
+  const decideClubByBde: IugeeLifeContextValue["decideClubByBde"] = useCallback(
+    (clubId, decision, comment) => {
+      if (!canApproveClub(currentUser.role)) return;
+      const map: Record<typeof decision, ClubStatus> = {
+        pilot: "pilot",
+        approve: "active",
+        reject: "rejected",
+        pause: "paused",
+        suspend: "suspended",
+        archive: "archived",
+      };
+      const nextStatus = map[decision];
+      setState((prev) => ({
+        ...prev,
+        clubs: prev.clubs.map((c) =>
+          c.id === clubId
+            ? {
+                ...c,
+                status: nextStatus,
+                isPilot: decision === "pilot" ? true : c.isPilot,
+                decisionHistory: [
+                  ...c.decisionHistory,
+                  {
+                    id: `dec-${Date.now()}`,
+                    action: `Statut → ${nextStatus}`,
+                    actorName: `${currentUser.firstName} ${currentUser.lastName}`,
+                    actorRole: currentUser.role,
+                    comment: comment.trim() || "Décision enregistrée.",
+                    at: new Date().toISOString(),
+                  },
+                ],
+              }
+            : c
+        ),
+        auditLogs: appendAudit(prev, currentUser, "CLUB_DECIDED", "Club", clubId, `Décision club : ${nextStatus}`, "governance"),
+      }));
+      pushToast({ tone: "success", title: t("Statut club mis à jour : {s}", { s: nextStatus }) });
+    },
+    [currentUser, pushToast]
+  );
+
+  const addClubQuarterlyReview: IugeeLifeContextValue["addClubQuarterlyReview"] = useCallback(
+    (clubId, quarter, decision, note) => {
+      if (!isGovernance(currentUser.role)) return;
+      const statusOverride: Partial<Club> =
+        decision === "pause" ? { status: "paused" } : decision === "merge" ? { status: "merged" } : {};
+      const entry: ClubQuarterlyReview = {
+        id: `qrev-${Date.now()}`,
+        quarter,
+        decision,
+        note: note.trim(),
+        reviewedByName: `${currentUser.firstName} ${currentUser.lastName}`,
+        reviewedAt: new Date().toISOString(),
       };
       setState((prev) => ({
         ...prev,
-        memberships: [newMembership, ...prev.memberships],
-        clubs: prev.clubs.map((c) => (c.id === clubId ? { ...c, memberCount: c.memberCount + 1 } : c)),
-        auditLogs: appendAudit(prev, currentUser, "MEMBERSHIP_CREATED", "Membership", newMembership.id, `Adhésion à ${club.name}`, "info"),
+        clubs: prev.clubs.map((c) =>
+          c.id === clubId
+            ? { ...c, ...statusOverride, quarterlyReviews: [entry, ...(c.quarterlyReviews ?? [])] }
+            : c
+        ),
+        auditLogs: appendAudit(prev, currentUser, "CLUB_QUARTERLY_REVIEW", "Club", clubId, `Revue ${quarter} : ${decision}`, "governance"),
       }));
-      pushToast({
-        tone: "success",
-        title: t("Demande envoyée à {name}", { name: club.name }),
-        detail: needsFee ? t("Paiement manuel enregistré : en attente de vérification par le trésorier.") : t("Adhésion active immédiatement."),
-      });
+      pushToast({ tone: "success", title: "Revue trimestrielle enregistrée" });
+    },
+    [currentUser, pushToast]
+  );
+
+  // ---- Memberships ----
+  const joinClub: IugeeLifeContextValue["joinClub"] = useCallback(
+    (clubId, paymentReference, scholarshipRequested) => {
+      const club = state.clubs.find((c) => c.id === clubId);
+      if (!club) return;
+      if (state.memberships.some((m) => m.clubId === clubId && m.studentId === currentUser.id && m.status !== "exited")) {
+        pushToast({ tone: "info", title: "Déjà inscrit", detail: "Vous avez déjà une demande ou adhésion active pour ce club." });
+        return;
+      }
+      const feeStatus =
+        club.annualFeeFcfa === 0 ? "not_required" : scholarshipRequested || !paymentReference.trim() ? "unpaid" : "pending_verification";
+      const mem: Membership = {
+        id: `mem-${Date.now().toString(36)}`,
+        studentId: currentUser.id,
+        studentName: `${currentUser.firstName} ${currentUser.lastName}`,
+        studentSchool: currentUser.schoolName || currentUser.programme || "",
+        clubId,
+        clubName: club.name,
+        internalRole: "membre",
+        status: club.annualFeeFcfa === 0 ? "active" : "pending",
+        feeStatus,
+        declaredAmountFcfa: club.annualFeeFcfa,
+        paymentReference: paymentReference.trim(),
+        scholarshipRequested,
+        joinedAt: new Date().toISOString(),
+        expiresAt: "2027-07-31T23:59:59Z",
+      };
+      setState((prev) => ({
+        ...prev,
+        memberships: [mem, ...prev.memberships],
+        clubs: prev.clubs.map((c) => (c.id === clubId ? { ...c, memberCount: c.memberCount + (club.annualFeeFcfa === 0 ? 1 : 0) } : c)),
+        auditLogs: appendAudit(prev, currentUser, "MEMBERSHIP_REQUESTED", "Membership", mem.id, `Demande d'adhésion à ${club.name}`, "info"),
+      }));
+      pushToast({ tone: "success", title: club.annualFeeFcfa === 0 ? "Adhésion confirmée" : "Demande d'adhésion envoyée", detail: club.name });
     },
     [state.clubs, state.memberships, currentUser, pushToast]
   );
 
-  const verifyMembershipFee = useCallback(
-    (membershipId: string) => {
-      if (!isOnline) {
-        pushToast({ tone: "error", title: t("Mode hors-ligne actif"), detail: t("Aucune validation financière n'est autorisée hors ligne (Section 11).") });
-        return;
-      }
-      if (!canScanAttendance(currentUser.role)) {
-        pushToast({ tone: "error", title: t("Accès refusé"), detail: t("Seul un trésorier, président ou la gouvernance peut confirmer une cotisation.") });
-        return;
-      }
-      const target = state.memberships.find((m) => m.id === membershipId);
-      if (!target) return;
-      if (target.studentId === currentUser.id) {
-        pushToast({ tone: "error", title: t("Auto-validation bloquée"), detail: t("Vous ne pouvez pas vérifier votre propre cotisation.") });
-        return;
-      }
-      const receipt = `REC-KL-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const updateMembershipStatus: IugeeLifeContextValue["updateMembershipStatus"] = useCallback(
+    (membershipId, status, reason, internalRole) => {
       setState((prev) => ({
         ...prev,
         memberships: prev.memberships.map((m) =>
           m.id === membershipId
-            ? { ...m, status: "active", feeStatus: "verified", receiptNumber: receipt, verifiedByName: `${currentUser.firstName} ${currentUser.lastName}` }
+            ? { ...m, status, decisionReason: reason ?? m.decisionReason, internalRole: internalRole ?? m.internalRole }
             : m
         ),
-        transactions:
-          target.declaredAmountFcfa > 0
-            ? [
-                {
-                  id: `tx-${Date.now()}`,
-                  reference: `TX-KL-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
-                  clubId: target.clubId,
-                  clubName: target.clubName,
-                  type: "fee",
-                  amountFcfa: target.declaredAmountFcfa,
-                  description: `Cotisation vérifiée ${target.studentName} (${receipt})`,
-                  occurredAt: new Date().toISOString(),
-                  verifiedByName: `${currentUser.firstName} ${currentUser.lastName}`,
-                },
-                ...prev.transactions,
-              ]
-            : prev.transactions,
-        auditLogs: appendAudit(prev, currentUser, "MEMBERSHIP_FEE_VERIFIED", "Membership", membershipId, `Cotisation vérifiée (${receipt})`, "finance"),
+        auditLogs: appendAudit(prev, currentUser, "MEMBERSHIP_UPDATED", "Membership", membershipId, `Adhésion → ${status}`, "governance"),
       }));
-      pushToast({ tone: "success", title: t("Cotisation confirmée"), detail: t("Reçu officiel généré : {receipt}", { receipt }) });
+      pushToast({ tone: "success", title: "Adhésion mise à jour" });
     },
-    [isOnline, currentUser, state.memberships, pushToast]
+    [currentUser, pushToast]
   );
 
-  // --- Events & QR ---
-  const createEvent = useCallback(
-    (input: {
-      clubId: string | null;
-      title: string;
-      description: string;
-      category: CampusEvent["category"];
-      startsAt: string;
-      endsAt: string;
-      venue: string;
-      capacity: number;
-      speaker?: string;
-    }) => {
-      const club = input.clubId ? state.clubs.find((c) => c.id === input.clubId) : null;
+  const verifyMembershipFee: IugeeLifeContextValue["verifyMembershipFee"] = useCallback(
+    (membershipId) => {
+      if (!isOnline) {
+        pushToast({ tone: "warning", title: "Hors ligne", detail: "Validation financière verrouillée hors connexion." });
+        return;
+      }
+      const receiptNumber = `REC-IL-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
+      setState((prev) => ({
+        ...prev,
+        memberships: prev.memberships.map((m) =>
+          m.id === membershipId
+            ? { ...m, status: "active", feeStatus: "verified", receiptNumber, verifiedByName: `${currentUser.firstName} ${currentUser.lastName}` }
+            : m
+        ),
+        auditLogs: appendAudit(prev, currentUser, "FEE_VERIFIED", "Membership", membershipId, `Cotisation vérifiée — reçu ${receiptNumber}`, "finance"),
+      }));
+      pushToast({ tone: "success", title: "Cotisation vérifiée & reçu émis", detail: receiptNumber });
+    },
+    [isOnline, currentUser, pushToast]
+  );
+
+  // ---- Events / Activities CRUD ----
+  const createEvent: IugeeLifeContextValue["createEvent"] = useCallback(
+    (input) => {
+      const club = state.clubs.find((c) => c.id === input.clubId);
       const evt: CampusEvent = {
-        id: `evt-${Date.now()}`,
+        id: `evt-${Date.now().toString(36)}`,
         clubId: input.clubId,
-        clubName: club ? club.name : "BDE KEYCE",
+        clubName: club?.name || "Coordination Inter-Écoles IUGEE",
+        schoolScope: input.schoolScope ?? [],
         title: input.title.trim(),
         description: input.description.trim(),
+        objective: input.objective?.trim() || "",
         category: input.category,
         startsAt: input.startsAt,
         endsAt: input.endsAt,
         venue: input.venue.trim(),
         capacity: Math.max(1, input.capacity),
-        speaker: input.speaker?.trim(),
+        costFcfa: Math.max(0, input.costFcfa || 0),
+        isDropIn: Boolean(input.isDropIn),
+        isMandatory: Boolean(input.isMandatory),
+        attendanceRule: input.attendanceRule?.trim() || (input.isMandatory ? "Présence requise annoncée avant inscription." : "Participation volontaire."),
+        speaker: input.speaker?.trim() || "",
+        visibility: "public",
         organizerId: currentUser.id,
-        status: "published",
-        registeredUserIds: [currentUser.id],
+        status: input.status || (isGovernance(currentUser.role) ? "published" : "submitted"),
+        registeredUserIds: [],
         waitlistUserIds: [],
       };
       setState((prev) => ({
         ...prev,
         events: [evt, ...prev.events],
-        auditLogs: appendAudit(prev, currentUser, "EVENT_CREATED", "Event", evt.id, `Événement publié : ${evt.title}`, "info"),
+        auditLogs: appendAudit(prev, currentUser, "EVENT_CREATED", "Event", evt.id, `Activité « ${evt.title} » (${evt.status})`, "governance"),
       }));
-      pushToast({ tone: "success", title: t("Événement publié"), detail: t("{title} est ouvert aux inscriptions.", { title: evt.title }) });
+      pushToast({ tone: "success", title: "Activité enregistrée", detail: evt.title });
     },
     [state.clubs, currentUser, pushToast]
   );
 
-  const registerForEvent = useCallback(
-    (eventId: string) => {
-      const evt = state.events.find((e) => e.id === eventId);
-      if (!evt) return;
-      if (evt.registeredUserIds.includes(currentUser.id) || evt.waitlistUserIds.includes(currentUser.id)) {
-        pushToast({ tone: "warning", title: t("Inscription déjà enregistrée"), detail: t("Anti-doublon actif : vous êtes déjà inscrit.") });
-        return;
-      }
-      const hasSeat = evt.registeredUserIds.length < evt.capacity;
+  const updateEvent: IugeeLifeContextValue["updateEvent"] = useCallback(
+    (eventId, patch) => {
+      setState((prev) => ({
+        ...prev,
+        events: prev.events.map((e) => (e.id === eventId ? { ...e, ...patch } : e)),
+        auditLogs: appendAudit(prev, currentUser, "EVENT_UPDATED", "Event", eventId, `Activité #${eventId} mise à jour`, "info"),
+      }));
+      pushToast({ tone: "success", title: "Activité mise à jour" });
+    },
+    [currentUser, pushToast]
+  );
+
+  const deleteEvent: IugeeLifeContextValue["deleteEvent"] = useCallback(
+    (eventId) => {
+      setState((prev) => ({
+        ...prev,
+        events: prev.events.filter((e) => e.id !== eventId),
+        auditLogs: appendAudit(prev, currentUser, "EVENT_DELETED", "Event", eventId, `Activité #${eventId} supprimée`, "security"),
+      }));
+      pushToast({ tone: "warning", title: "Activité supprimée" });
+    },
+    [currentUser, pushToast]
+  );
+
+  const cancelEventWithReason: IugeeLifeContextValue["cancelEventWithReason"] = useCallback(
+    (eventId, reason) => {
+      const target = state.events.find((e) => e.id === eventId);
+      setState((prev) => ({
+        ...prev,
+        events: prev.events.map((e) => (e.id === eventId ? { ...e, status: "cancelled", cancelReason: reason } : e)),
+        notifications: target
+          ? [
+              {
+                id: `notif-${Date.now()}`,
+                title: `Activité annulée : ${target.title}`,
+                message: reason,
+                createdAt: new Date().toISOString(),
+                read: false,
+                category: "event",
+                targetRoute: "/events",
+              },
+              ...prev.notifications,
+            ]
+          : prev.notifications,
+        auditLogs: appendAudit(prev, currentUser, "EVENT_CANCELLED", "Event", eventId, `Annulée : ${reason}`, "governance"),
+      }));
+      pushToast({ tone: "warning", title: "Activité annulée et notifiée" });
+    },
+    [state.events, currentUser, pushToast]
+  );
+
+  const submitActivityReport: IugeeLifeContextValue["submitActivityReport"] = useCallback(
+    (eventId, report) => {
       setState((prev) => ({
         ...prev,
         events: prev.events.map((e) =>
           e.id === eventId
             ? {
                 ...e,
-                registeredUserIds: hasSeat ? [...e.registeredUserIds, currentUser.id] : e.registeredUserIds,
-                waitlistUserIds: hasSeat ? e.waitlistUserIds : [...e.waitlistUserIds, currentUser.id],
+                status: "completed",
+                report: { ...report, submittedByName: `${currentUser.firstName} ${currentUser.lastName}`, submittedAt: new Date().toISOString() },
               }
             : e
         ),
-        auditLogs: appendAudit(prev, currentUser, hasSeat ? "EVENT_REGISTERED" : "EVENT_WAITLISTED", "Event", eventId, `${currentUser.firstName} ${currentUser.lastName}`, "info"),
+        auditLogs: appendAudit(prev, currentUser, "ACTIVITY_REPORT_SUBMITTED", "Event", eventId, `Fiche bilan déposée (satisfaction ${report.satisfactionScore}/5)`, "governance"),
       }));
-      pushToast({
-        tone: hasSeat ? "success" : "warning",
-        title: hasSeat ? t("Place confirmée") : t("Capacité atteinte — Liste d'attente"),
-        detail: hasSeat ? t("Générez votre QR de présence sans PII le jour J.") : t("Vous serez notifié dès qu'une place se libère."),
-      });
+      pushToast({ tone: "success", title: "Fiche bilan enregistrée" });
     },
-    [state.events, currentUser, pushToast]
+    [currentUser, pushToast]
   );
 
-  const cancelEventRegistration = useCallback(
-    (eventId: string) => {
+  const registerForEvent: IugeeLifeContextValue["registerForEvent"] = useCallback(
+    (eventId) => {
       setState((prev) => ({
         ...prev,
         events: prev.events.map((e) => {
           if (e.id !== eventId) return e;
-          const wasRegistered = e.registeredUserIds.includes(currentUser.id);
-          const remainingReg = e.registeredUserIds.filter((id) => id !== currentUser.id);
-          const remainingWait = e.waitlistUserIds.filter((id) => id !== currentUser.id);
-          if (wasRegistered && remainingWait.length > 0 && remainingReg.length < e.capacity) {
-            return { ...e, registeredUserIds: [...remainingReg, remainingWait[0]], waitlistUserIds: remainingWait.slice(1) };
+          if (e.registeredUserIds.includes(currentUser.id) || e.waitlistUserIds.includes(currentUser.id)) return e;
+          if (e.registeredUserIds.length >= e.capacity) {
+            return { ...e, waitlistUserIds: [...e.waitlistUserIds, currentUser.id] };
           }
-          return { ...e, registeredUserIds: remainingReg, waitlistUserIds: remainingWait };
+          return { ...e, registeredUserIds: [...e.registeredUserIds, currentUser.id] };
         }),
       }));
-      pushToast({ tone: "info", title: t("Inscription annulée"), detail: t("Si une liste d'attente existe, le premier inscrit est automatiquement promu.") });
+      pushToast({ tone: "success", title: "Inscription mise à jour" });
     },
     [currentUser.id, pushToast]
   );
 
-  const issueQrTokenForEvent = useCallback(
-    (eventId: string): QRAttendanceToken | null => {
-      const token = generateOpaqueQrToken("ATT");
-      const now = Date.now();
-      const record: QRAttendanceToken = {
-        token,
+  const cancelEventRegistration: IugeeLifeContextValue["cancelEventRegistration"] = useCallback(
+    (eventId) => {
+      setState((prev) => ({
+        ...prev,
+        events: prev.events.map((e) => {
+          if (e.id !== eventId) return e;
+          const nextReg = e.registeredUserIds.filter((id) => id !== currentUser.id);
+          const nextWait = e.waitlistUserIds.filter((id) => id !== currentUser.id);
+          if (nextReg.length < e.capacity && nextWait.length > 0) {
+            const [promoted, ...rest] = nextWait;
+            return { ...e, registeredUserIds: [...nextReg, promoted], waitlistUserIds: rest };
+          }
+          return { ...e, registeredUserIds: nextReg, waitlistUserIds: nextWait };
+        }),
+      }));
+      pushToast({ tone: "info", title: "Désinscription confirmée" });
+    },
+    [currentUser.id, pushToast]
+  );
+
+  // ---- QR, Justifications & Disciplinary ----
+  const issueQrTokenForEvent: IugeeLifeContextValue["issueQrTokenForEvent"] = useCallback(
+    (eventId) => {
+      const token: QRAttendanceToken = {
+        token: generateOpaqueQrToken("ATT"),
         eventId,
         studentId: currentUser.id,
-        createdAt: new Date(now).toISOString(),
-        expiresAt: new Date(now + 15 * 60 * 1000).toISOString(),
+        createdAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
       };
-      setState((prev) => ({ ...prev, qrTokens: [record, ...prev.qrTokens.slice(0, 40)] }));
-      pushToast({ tone: "success", title: t("QR de présence généré (15 min)"), detail: t("Jeton opaque cryptographique : aucune donnée personnelle exposée.") });
-      return record;
+      setState((prev) => ({ ...prev, qrTokens: [token, ...prev.qrTokens] }));
+      return token;
     },
-    [currentUser.id, pushToast]
+    [currentUser.id]
   );
 
-  const scanQrToken = useCallback(
-    (eventId: string, tokenValue: string, correctionReason?: string): { ok: boolean; message: string } => {
-      if (!canScanAttendance(currentUser.role)) {
-        const msg = t("Seul un responsable habilité peut scanner les présences.");
-        pushToast({ tone: "error", title: t("Scan refusé"), detail: msg });
-        return { ok: false, message: msg };
+  const openQrSession: IugeeLifeContextValue["openQrSession"] = useCallback(
+    async (eventId, durationMinutes) => {
+      const evt = state.events.find((e) => e.id === eventId);
+      if (!evt || !canScanAttendance(currentUser.role)) return null;
+      if (dataMode === "production") {
+        const res = await fetch("/api/attendance/session", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "open",
+            eventId,
+            eventTitle: evt.title,
+            clubId: evt.clubId || "",
+            durationMinutes,
+            isMandatory: evt.isMandatory,
+          }),
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        skipNextSyncRef.current = true;
+        setState((prev) => ({ ...prev, qrSessions: [data.session, ...prev.qrSessions] }));
+        pushToast({ tone: "success", title: "Session QR serveur ouverte", detail: data.session.codePreview });
+        return data.session;
       }
-      const cleanToken = tokenValue.trim().toUpperCase();
-      const qr = state.qrTokens.find((x) => x.token === cleanToken && x.eventId === eventId);
-      if (!qr) {
-        const msg = t("Jeton QR introuvable ou associé à un autre événement.");
-        pushToast({ tone: "error", title: t("Jeton invalide"), detail: msg });
-        return { ok: false, message: msg };
-      }
-      if (new Date(qr.expiresAt).getTime() < Date.now() && !correctionReason?.trim()) {
-        const msg = t("Jeton expiré (durée max 15 min). Demandez un nouveau QR ou saisissez une correction motivée.");
-        pushToast({ tone: "error", title: t("QR expiré"), detail: msg });
-        return { ok: false, message: msg };
-      }
-      const event = state.events.find((e) => e.id === eventId);
-      const student = state.users.find((u) => u.id === qr.studentId);
-      const existing = state.attendances.find((a) => a.eventId === eventId && a.studentId === qr.studentId);
-      if (existing) {
-        if (!correctionReason?.trim()) {
-          const msg = t("Doublon bloqué : la présence de cet étudiant est déjà validée pour cet événement.");
-          pushToast({ tone: "warning", title: t("Doublon détecté"), detail: msg });
-          return { ok: false, message: msg };
-        }
-        setState((prev) => ({
-          ...prev,
-          attendances: prev.attendances.map((a) =>
-            a.id === existing.id ? { ...a, scannedByName: `${currentUser.firstName} ${currentUser.lastName}`, correctionReason: correctionReason.trim() } : a
-          ),
-          auditLogs: appendAudit(prev, currentUser, "ATTENDANCE_CORRECTED", "Attendance", existing.id, correctionReason.trim(), "security"),
-        }));
-        pushToast({ tone: "info", title: t("Correction auditée enregistrée"), detail: t("Traçabilité inscrite au journal d'audit.") });
-        return { ok: true, message: t("Correction auditée enregistrée.") };
-      }
-
-      const att: AttendanceRecord = {
-        id: `att-${Date.now()}`,
+      const sess: QRSessionInfo = {
+        id: `qrs-${Date.now()}`,
         eventId,
-        eventTitle: event?.title ?? "Événement KEYCE",
-        studentId: qr.studentId,
-        studentName: student ? `${student.firstName} ${student.lastName}` : "Étudiant KEYCE",
+        eventTitle: evt.title,
+        clubId: evt.clubId || "",
+        codePreview: generateOpaqueQrToken("ATT"),
+        isMandatory: Boolean(evt.isMandatory),
+        startsAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + durationMinutes * 60 * 1000).toISOString(),
+        isActive: true,
+        createdByName: `${currentUser.firstName} ${currentUser.lastName}`,
+      };
+      setState((prev) => ({ ...prev, qrSessions: [sess, ...prev.qrSessions] }));
+      return sess;
+    },
+    [dataMode, state.events, currentUser, pushToast]
+  );
+
+  const closeQrSession = useCallback(
+    async (sessionId: string) => {
+      if (dataMode === "production") {
+        await fetch("/api/attendance/session", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "close", sessionId }),
+        });
+        skipNextSyncRef.current = true;
+      }
+      setState((prev) => ({
+        ...prev,
+        qrSessions: prev.qrSessions.map((s) => (s.id === sessionId ? { ...s, isActive: false } : s)),
+      }));
+      pushToast({ tone: "info", title: "Session QR clôturée" });
+    },
+    [dataMode, pushToast]
+  );
+
+  const scanQrToken: IugeeLifeContextValue["scanQrToken"] = useCallback(
+    (eventId, rawToken, status = "present", correctionReason) => {
+      if (!canScanAttendance(currentUser.role)) return { ok: false, message: t("Action non autorisée.") };
+      const clean = rawToken.trim().toUpperCase();
+      const match = state.qrTokens.find((tk) => tk.token === clean && tk.eventId === eventId);
+      if (!match) return { ok: false, message: t("Jeton QR invalide ou introuvable pour cette activité.") };
+      if (new Date(match.expiresAt).getTime() < Date.now()) {
+        return { ok: false, message: t("Ce jeton QR a expiré (durée 15 min dépassée).") };
+      }
+      const already = state.attendances.some((a) => a.eventId === eventId && a.studentId === match.studentId);
+      if (already && !correctionReason?.trim()) {
+        return { ok: false, message: t("Présence déjà enregistrée — saisissez un motif de correction audité.") };
+      }
+      const stu = state.users.find((u) => u.id === match.studentId);
+      const evt = state.events.find((e) => e.id === eventId);
+      const rec: AttendanceRecord = {
+        id: `att-${Date.now().toString(36)}`,
+        eventId,
+        eventTitle: evt?.title || eventId,
+        studentId: match.studentId,
+        studentName: stu ? `${stu.firstName} ${stu.lastName}` : match.studentId,
+        studentSchool: stu?.schoolName || "",
+        status,
+        method: "qr_scan",
         scannedByName: `${currentUser.firstName} ${currentUser.lastName}`,
         scannedAt: new Date().toISOString(),
         correctionReason: correctionReason?.trim() || undefined,
       };
       setState((prev) => ({
         ...prev,
-        attendances: [att, ...prev.attendances],
-        auditLogs: appendAudit(prev, currentUser, "ATTENDANCE_SCANNED", "Attendance", att.id, `Présence validée pour ${att.eventTitle}`, "info"),
+        attendances: [rec, ...prev.attendances],
+        auditLogs: appendAudit(
+          prev,
+          currentUser,
+          correctionReason?.trim() ? "ATTENDANCE_CORRECTED" : "ATTENDANCE_SCANNED",
+          "Attendance",
+          rec.id,
+          `Présence (${status}) — ${rec.studentName}`,
+          correctionReason?.trim() ? "governance" : "info"
+        ),
       }));
-      pushToast({ tone: "success", title: t("Présence enregistrée"), detail: t("{name} pointé avec succès.", { name: att.studentName }) });
-      return { ok: true, message: t("Présence validée.") };
+      pushToast({ tone: "success", title: "Présence validée", detail: rec.studentName });
+      return { ok: true, message: "Présence enregistrée." };
     },
-    [currentUser, state.qrTokens, state.events, state.users, state.attendances, pushToast]
+    [state.qrTokens, state.attendances, state.users, state.events, currentUser, pushToast]
   );
 
-  // --- Finance ---
-  const createBudget = useCallback(
-    (clubId: string, period: string, approvedFcfa: number) => {
-      if (!isOnline || !isGovernance(currentUser.role)) return;
-      const club = state.clubs.find((c) => c.id === clubId);
-      if (!club) return;
-      const b: ClubBudget = {
-        id: `bud-${Date.now()}`,
-        clubId,
-        clubName: club.name,
-        period: period.trim() || "2026-2027 S1",
-        approvedFcfa: Math.max(0, Math.round(approvedFcfa)),
-        committedFcfa: 0,
-        paidFcfa: 0,
+  const recordManualAttendance: IugeeLifeContextValue["recordManualAttendance"] = useCallback(
+    (eventId, studentId, studentName, status, reason) => {
+      if (!canScanAttendance(currentUser.role) || !reason.trim()) return;
+      const evt = state.events.find((e) => e.id === eventId);
+      const rec: AttendanceRecord = {
+        id: `att-man-${Date.now().toString(36)}`,
+        eventId,
+        eventTitle: evt?.title || eventId,
+        studentId: studentId || `manual-${Date.now()}`,
+        studentName: studentName.trim(),
+        status,
+        method: "manual_fallback",
+        scannedByName: `${currentUser.firstName} ${currentUser.lastName}`,
+        scannedAt: new Date().toISOString(),
+        correctionReason: reason.trim(),
       };
       setState((prev) => ({
         ...prev,
-        budgets: [b, ...prev.budgets],
-        auditLogs: appendAudit(prev, currentUser, "BUDGET_ALLOCATED", "Budget", b.id, `Enveloppe ${b.approvedFcfa} FCFA attribuée à ${club.name}`, "finance"),
+        attendances: [rec, ...prev.attendances],
+        auditLogs: appendAudit(prev, currentUser, "ATTENDANCE_MANUAL_FALLBACK", "Attendance", rec.id, `Saisie manuelle (${status}) — motif : ${reason}`, "governance"),
       }));
-      pushToast({ tone: "success", title: t("Budget alloué"), detail: `${club.name}` });
+      pushToast({ tone: "success", title: "Présence manuelle auditée", detail: studentName });
     },
-    [isOnline, currentUser, state.clubs, pushToast]
+    [state.events, currentUser, pushToast]
   );
 
-  const submitExpense = useCallback(
-    (input: {
-      clubId: string;
-      budgetLine: string;
-      activityName: string;
-      purpose: string;
-      amountFcfa: number;
-      quoteReference: string;
-    }) => {
+  const submitJustification: IugeeLifeContextValue["submitJustification"] = useCallback(
+    async (input) => {
+      if (dataMode === "production") {
+        const res = await fetch("/api/justifications", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          return { ok: false, message: data.error || "Erreur" };
+        }
+        skipNextSyncRef.current = true;
+        setState((prev) => ({ ...prev, justifications: [data.justification, ...prev.justifications] }));
+        pushToast({ tone: "success", title: "Justificatif confidentiel transmis" });
+        return { ok: true, message: "OK" };
+      }
+      const j: AbsenceJustification = {
+        id: `just-${Date.now()}`,
+        eventId: input.eventId,
+        eventTitle: input.eventTitle,
+        attendanceId: input.attendanceId || "",
+        studentId: currentUser.id,
+        studentName: `${currentUser.firstName} ${currentUser.lastName}`,
+        clubId: input.clubId || "",
+        category: input.category,
+        privateNote: input.privateNote,
+        attachmentName: input.attachmentName,
+        reviewStatus: "submitted",
+        submittedAt: new Date().toISOString(),
+        reviewedAt: null,
+      };
+      setState((prev) => ({ ...prev, justifications: [j, ...prev.justifications] }));
+      pushToast({ tone: "success", title: "Justificatif déposé (local)" });
+      return { ok: true, message: "OK" };
+    },
+    [dataMode, currentUser, pushToast]
+  );
+
+  const reviewJustification = useCallback(
+    async (id: string, decision: "excused" | "unjustified" | "contested", reason: string) => {
+      if (!canReviewJustifications(currentUser.role)) return;
+      if (dataMode === "production") {
+        const res = await fetch("/api/justifications", {
+          method: "PATCH",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, action: "review", decision, reason }),
+        });
+        if (!res.ok) return;
+        skipNextSyncRef.current = true;
+      }
+      setState((prev) => ({
+        ...prev,
+        justifications: prev.justifications.map((j) =>
+          j.id === id
+            ? { ...j, reviewStatus: decision, decisionReason: reason, reviewerName: `${currentUser.firstName} ${currentUser.lastName}`, reviewedAt: new Date().toISOString() }
+            : j
+        ),
+      }));
+      pushToast({ tone: "success", title: "Décision justificatif enregistrée" });
+    },
+    [dataMode, currentUser, pushToast]
+  );
+
+  const appealJustification = useCallback(
+    async (id: string, appealNote: string) => {
+      if (dataMode === "production") {
+        await fetch("/api/justifications", {
+          method: "PATCH",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, action: "appeal", appealNote }),
+        });
+        skipNextSyncRef.current = true;
+      }
+      setState((prev) => ({
+        ...prev,
+        justifications: prev.justifications.map((j) =>
+          j.id === id ? { ...j, reviewStatus: "under_appeal", appealNote } : j
+        ),
+      }));
+      pushToast({ tone: "info", title: "Recours transmis pour réexamen humain" });
+    },
+    [dataMode, pushToast]
+  );
+
+  const openDisciplinaryCase = useCallback(
+    async (input: { studentName: string; studentId?: string; eventId?: string; policyRef: string; reason: string }) => {
+      if (!canManageDisciplinary(currentUser.role)) return;
+      if (dataMode === "production") {
+        const res = await fetch("/api/disciplinary", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const d = data.disciplinaryCase;
+          skipNextSyncRef.current = true;
+          setState((prev) => ({
+            ...prev,
+            disciplinaryCases: [
+              {
+                id: d.id,
+                reference: d.reference,
+                attendanceId: d.attendance_id || "",
+                eventId: d.event_id || "",
+                studentId: d.student_id,
+                studentName: d.student_name,
+                clubId: d.club_id || "",
+                policyRef: d.policy_ref,
+                state: d.state,
+                reason: d.reason,
+                decision: d.decision || "",
+                appealNote: d.appeal_note || "",
+                openedByName: d.opened_by_name,
+                reviewerName: d.reviewer_name || "",
+                createdAt: new Date(d.created_at).toISOString(),
+                updatedAt: new Date(d.updated_at).toISOString(),
+              },
+              ...prev.disciplinaryCases,
+            ],
+          }));
+          pushToast({ tone: "warning", title: "Dossier institutionnel ouvert", detail: d.reference });
+        }
+        return;
+      }
+      const c: DisciplinaryCase = {
+        id: `disc-${Date.now()}`,
+        reference: `DOS-IL-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+        attendanceId: "",
+        eventId: input.eventId || "",
+        studentId: input.studentId || "manual",
+        studentName: input.studentName,
+        clubId: "",
+        policyRef: input.policyRef,
+        state: "opened",
+        reason: input.reason,
+        decision: "",
+        appealNote: "",
+        openedByName: `${currentUser.firstName} ${currentUser.lastName}`,
+        reviewerName: "",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      setState((prev) => ({ ...prev, disciplinaryCases: [c, ...prev.disciplinaryCases] }));
+      pushToast({ tone: "warning", title: "Dossier ouvert (local)" });
+    },
+    [dataMode, currentUser, pushToast]
+  );
+
+  const updateDisciplinaryCase = useCallback(
+    async (id: string, nextState: DisciplinaryState, decision: string) => {
+      if (currentUser.role !== "super_admin" && currentUser.role !== "institution_admin") return;
+      if (dataMode === "production") {
+        await fetch("/api/disciplinary", {
+          method: "PATCH",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, state: nextState, decision }),
+        });
+        skipNextSyncRef.current = true;
+      }
+      setState((prev) => ({
+        ...prev,
+        disciplinaryCases: prev.disciplinaryCases.map((d) =>
+          d.id === id ? { ...d, state: nextState, decision, reviewerName: `${currentUser.firstName} ${currentUser.lastName}`, updatedAt: new Date().toISOString() } : d
+        ),
+      }));
+      pushToast({ tone: "success", title: "Décision disciplinaire mise à jour" });
+    },
+    [dataMode, currentUser, pushToast]
+  );
+
+  // ---- Tasks & Announcements ----
+  const addTask: IugeeLifeContextValue["addTask"] = useCallback((input) => {
+    setState((prev) => ({
+      ...prev,
+      tasks: [{ ...input, id: `task-${Date.now().toString(36)}`, createdAt: new Date().toISOString() }, ...prev.tasks],
+    }));
+    pushToast({ tone: "success", title: "Tâche ajoutée" });
+  }, [pushToast]);
+
+  const updateTask: IugeeLifeContextValue["updateTask"] = useCallback((id, patch) => {
+    setState((prev) => ({ ...prev, tasks: prev.tasks.map((tk) => (tk.id === id ? { ...tk, ...patch } : tk)) }));
+  }, []);
+
+  const deleteTask: IugeeLifeContextValue["deleteTask"] = useCallback((id) => {
+    setState((prev) => ({ ...prev, tasks: prev.tasks.filter((tk) => tk.id !== id) }));
+    pushToast({ tone: "info", title: "Tâche supprimée" });
+  }, [pushToast]);
+
+  const addAnnouncement: IugeeLifeContextValue["addAnnouncement"] = useCallback((input) => {
+    const ann: AnnouncementItem = {
+      ...input,
+      id: `ann-${Date.now().toString(36)}`,
+      authorName: `${currentUser.firstName} ${currentUser.lastName}`,
+      authorRole: currentUser.role,
+      createdAt: new Date().toISOString(),
+    };
+    setState((prev) => ({
+      ...prev,
+      announcements: [ann, ...prev.announcements],
+      notifications: [
+        {
+          id: `notif-${Date.now()}`,
+          title: ann.title,
+          message: ann.targetLabel,
+          createdAt: new Date().toISOString(),
+          read: false,
+          category: "governance",
+          targetRoute: "/events",
+        },
+        ...prev.notifications,
+      ],
+    }));
+    pushToast({ tone: "success", title: "Annonce publiée" });
+  }, [currentUser, pushToast]);
+
+  const deleteAnnouncement: IugeeLifeContextValue["deleteAnnouncement"] = useCallback((id) => {
+    setState((prev) => ({ ...prev, announcements: prev.announcements.filter((a) => a.id !== id) }));
+  }, []);
+
+  // ---- Surveys ----
+  const createSurvey: IugeeLifeContextValue["createSurvey"] = useCallback((input) => {
+    if (!isGovernance(currentUser.role)) return;
+    const poll: SurveyPoll = {
+      id: `srv-${Date.now().toString(36)}`,
+      title: input.title,
+      description: input.description,
+      clubProposals: input.clubProposals,
+      timeSlots: input.timeSlots,
+      status: "open",
+      createdAt: new Date().toISOString(),
+    };
+    setState((prev) => ({ ...prev, surveys: [poll, ...prev.surveys] }));
+    pushToast({ tone: "success", title: "Enquête d'intérêt créée" });
+  }, [currentUser.role, pushToast]);
+
+  const toggleSurveyStatus = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      surveys: prev.surveys.map((s) => (s.id === id ? { ...s, status: s.status === "open" ? "closed" : "open" } : s)),
+    }));
+  }, []);
+
+  const submitSurveyResponse: IugeeLifeContextValue["submitSurveyResponse"] = useCallback(
+    (input) => {
+      const resp: SurveyResponse = {
+        ...input,
+        id: `sresp-${Date.now().toString(36)}`,
+        userId: currentUser.id,
+        submittedAt: new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        surveyResponses: [resp, ...prev.surveyResponses.filter((r) => !(r.surveyId === input.surveyId && r.userId === currentUser.id))],
+      }));
+      pushToast({ tone: "success", title: "Merci pour votre réponse", detail: "Vos préférences orientent le lancement des clubs pilotes." });
+    },
+    [currentUser.id, pushToast]
+  );
+
+  // ---- Finance & Equipment CRUD ----
+  const createBudget: IugeeLifeContextValue["createBudget"] = useCallback(
+    (clubId, period, approvedFcfa) => {
       if (!isOnline) {
-        pushToast({ tone: "error", title: t("Opération financière bloquée hors ligne"), detail: t("Reconnectez-vous au réseau pour soumettre une demande de dépense.") });
+        pushToast({ tone: "warning", title: "Hors ligne", detail: "Écriture financière verrouillée hors connexion." });
+        return;
+      }
+      const club = state.clubs.find((c) => c.id === clubId);
+      setState((prev) => ({
+        ...prev,
+        budgets: [
+          {
+            id: `bud-${Date.now().toString(36)}`,
+            clubId,
+            clubName: club?.name || "Enveloppe commune IUGEE",
+            period,
+            approvedFcfa: Math.max(0, approvedFcfa),
+            committedFcfa: 0,
+            paidFcfa: 0,
+          },
+          ...prev.budgets,
+        ],
+        auditLogs: appendAudit(prev, currentUser, "BUDGET_CREATED", "Budget", clubId, `Budget ${period} : ${approvedFcfa} FCFA`, "finance"),
+      }));
+      pushToast({ tone: "success", title: "Budget créé" });
+    },
+    [isOnline, state.clubs, currentUser, pushToast]
+  );
+
+  const updateBudget = useCallback((budgetId: string, approvedFcfa: number, period: string) => {
+    setState((prev) => ({
+      ...prev,
+      budgets: prev.budgets.map((b) => (b.id === budgetId ? { ...b, approvedFcfa: Math.max(0, approvedFcfa), period } : b)),
+      auditLogs: appendAudit(prev, currentUser, "BUDGET_UPDATED", "Budget", budgetId, `Budget mis à jour : ${approvedFcfa} FCFA`, "finance"),
+    }));
+    pushToast({ tone: "success", title: "Budget mis à jour" });
+  }, [currentUser, pushToast]);
+
+  const deleteBudget = useCallback((budgetId: string) => {
+    setState((prev) => ({
+      ...prev,
+      budgets: prev.budgets.filter((b) => b.id !== budgetId),
+      auditLogs: appendAudit(prev, currentUser, "BUDGET_DELETED", "Budget", budgetId, `Budget #${budgetId} supprimé`, "security"),
+    }));
+    pushToast({ tone: "warning", title: "Budget supprimé" });
+  }, [currentUser, pushToast]);
+
+  const submitExpense: IugeeLifeContextValue["submitExpense"] = useCallback(
+    (input) => {
+      if (!isOnline) {
+        pushToast({ tone: "warning", title: "Hors ligne" });
         return;
       }
       const club = state.clubs.find((c) => c.id === input.clubId);
-      if (!club) return;
       const exp: ExpenseRequest = {
-        id: `exp-${Date.now()}`,
-        clubId: club.id,
-        clubName: club.name,
+        id: `exp-${Date.now().toString(36)}`,
+        clubId: input.clubId,
+        clubName: club?.name || "Enveloppe commune IUGEE",
         requestedById: currentUser.id,
         requestedByName: `${currentUser.firstName} ${currentUser.lastName}`,
-        budgetLine: input.budgetLine.trim(),
-        activityName: input.activityName.trim(),
-        purpose: input.purpose.trim(),
-        amountFcfa: Math.max(100, Math.round(input.amountFcfa)),
-        quoteReference: input.quoteReference.trim() || "DEVIS-EN-COURS",
+        budgetLine: input.budgetLine,
+        vendor: input.vendor?.trim() || "",
+        activityName: input.activityName,
+        purpose: input.purpose,
+        amountFcfa: Math.max(0, input.amountFcfa),
+        quoteReference: input.quoteReference,
         status: "submitted",
         createdAt: new Date().toISOString(),
       };
       setState((prev) => ({
         ...prev,
         expenses: [exp, ...prev.expenses],
-        auditLogs: appendAudit(prev, currentUser, "EXPENSE_SUBMITTED", "ExpenseRequest", exp.id, `Demande ${exp.amountFcfa} FCFA pour ${club.name}`, "finance"),
+        budgets: prev.budgets.map((b) =>
+          b.clubId === input.clubId ? { ...b, committedFcfa: b.committedFcfa + exp.amountFcfa } : b
+        ),
+        auditLogs: appendAudit(prev, currentUser, "EXPENSE_SUBMITTED", "Expense", exp.id, `${exp.activityName} (${exp.amountFcfa} FCFA)`, "finance"),
       }));
-      pushToast({ tone: "success", title: t("Demande de dépense soumise"), detail: t("Transmise à la coordinatrice pour examen.") });
+      pushToast({ tone: "success", title: "Demande de dépense soumise" });
     },
     [isOnline, state.clubs, currentUser, pushToast]
   );
 
-  const reviewExpense = useCallback(
-    (expenseId: string, comment: string) => {
-      if (!isOnline) {
-        pushToast({ tone: "error", title: t("Mode hors ligne"), detail: t("Aucune opération financière n'est permise hors ligne.") });
-        return;
-      }
+  const reviewExpense: IugeeLifeContextValue["reviewExpense"] = useCallback(
+    (expenseId, comment) => {
       const exp = state.expenses.find((e) => e.id === expenseId);
-      if (!exp) return;
-      const check = canReviewExpense(currentUser, exp);
-      if (!check.allowed) {
-        pushToast({ tone: "error", title: t("Contrôle sécurité"), detail: check.reason });
-        return;
-      }
+      if (!exp || !canReviewExpense(currentUser, exp).allowed) return;
       setState((prev) => ({
         ...prev,
         expenses: prev.expenses.map((e) =>
           e.id === expenseId
-            ? { ...e, status: "coordinator_recommended", coordinatorComment: comment.trim() || "Conforme au budget et pièces vérifiées", reviewedByName: `${currentUser.firstName} ${currentUser.lastName}` }
+            ? { ...e, status: "coordinator_recommended", coordinatorComment: comment, reviewedByName: `${currentUser.firstName} ${currentUser.lastName}` }
             : e
         ),
-        auditLogs: appendAudit(prev, currentUser, "EXPENSE_REVIEWED", "ExpenseRequest", expenseId, `Recommandation sur ${exp.clubName} (${exp.amountFcfa} FCFA)`, "finance"),
+        auditLogs: appendAudit(prev, currentUser, "EXPENSE_REVIEWED", "Expense", expenseId, `Recommandée : ${exp.amountFcfa} FCFA`, "finance"),
       }));
-      pushToast({ tone: "success", title: t("Recommandation enregistrée"), detail: t("La demande attend la validation finale du BDE.") });
+      pushToast({ tone: "success", title: "Dépense recommandée" });
     },
-    [isOnline, state.expenses, currentUser, pushToast]
+    [state.expenses, currentUser, pushToast]
   );
 
-  const decideExpense = useCallback(
-    (expenseId: string, decision: "approve" | "reject", comment: string) => {
-      if (!isOnline) {
-        pushToast({ tone: "error", title: t("Mode hors ligne"), detail: t("Aucune validation financière n'est autorisée hors ligne.") });
-        return;
-      }
+  const decideExpense: IugeeLifeContextValue["decideExpense"] = useCallback(
+    (expenseId, decision, comment) => {
       const exp = state.expenses.find((e) => e.id === expenseId);
       if (!exp) return;
       const check = canApproveExpense(currentUser, exp);
       if (!check.allowed) {
-        pushToast({ tone: "error", title: t("Ségrégation des tâches appliquée"), detail: check.reason });
+        pushToast({ tone: "error", title: "Ségrégation des tâches", detail: check.reason });
         return;
       }
       setState((prev) => ({
         ...prev,
         expenses: prev.expenses.map((e) =>
           e.id === expenseId
-            ? { ...e, status: decision === "approve" ? "approved" : "rejected", approvalComment: comment.trim() || (decision === "approve" ? "Approuvé par le BDE" : "Rejeté"), approvedByName: `${currentUser.firstName} ${currentUser.lastName}` }
+            ? {
+                ...e,
+                status: decision === "approve" ? "approved" : "rejected",
+                approvalComment: comment,
+                approvedByName: `${currentUser.firstName} ${currentUser.lastName}`,
+              }
             : e
         ),
         budgets:
-          decision === "approve"
-            ? prev.budgets.map((b) => (b.clubId === exp.clubId ? { ...b, committedFcfa: b.committedFcfa + exp.amountFcfa } : b))
+          decision === "reject"
+            ? prev.budgets.map((b) =>
+                b.clubId === exp.clubId ? { ...b, committedFcfa: Math.max(0, b.committedFcfa - exp.amountFcfa) } : b
+              )
             : prev.budgets,
-        auditLogs: appendAudit(prev, currentUser, decision === "approve" ? "EXPENSE_APPROVED" : "EXPENSE_REJECTED", "ExpenseRequest", expenseId, `Décision (${decision}) sur ${exp.amountFcfa} FCFA`, "finance"),
+        auditLogs: appendAudit(prev, currentUser, decision === "approve" ? "EXPENSE_APPROVED" : "EXPENSE_REJECTED", "Expense", expenseId, `${decision} : ${exp.amountFcfa} FCFA`, "finance"),
       }));
-      pushToast({ tone: decision === "approve" ? "success" : "warning", title: decision === "approve" ? t("Dépense approuvée") : t("Dépense rejetée"), detail: t("Budget engagé et journal d'audit mis à jour.") });
+      pushToast({ tone: "success", title: decision === "approve" ? "Dépense approuvée" : "Dépense rejetée" });
     },
-    [isOnline, state.expenses, currentUser, pushToast]
+    [state.expenses, currentUser, pushToast]
   );
 
-  const payExpense = useCallback(
-    (expenseId: string, receiptReference: string) => {
+  const payExpense: IugeeLifeContextValue["payExpense"] = useCallback(
+    (expenseId, receiptReference) => {
       if (!isOnline) {
-        pushToast({ tone: "error", title: t("Mode hors ligne"), detail: t("Paiement interdit hors connexion.") });
-        return;
-      }
-      if (currentUser.role !== "bde_president" && currentUser.role !== "super_admin") {
-        pushToast({ tone: "error", title: t("Accès refusé"), detail: t("Seule une personne financièrement habilitée peut enregistrer le paiement.") });
+        pushToast({ tone: "warning", title: "Hors ligne" });
         return;
       }
       const exp = state.expenses.find((e) => e.id === expenseId);
-      if (!exp || exp.status !== "approved") {
-        pushToast({ tone: "error", title: t("Règle financière"), detail: t("Une dépense ne peut jamais être payée sans approbation préalable.") });
-        return;
-      }
-      const ref = receiptReference.trim();
+      if (!exp || exp.status !== "approved") return;
       const tx: FinancialTransaction = {
-        id: `tx-${Date.now()}`,
-        reference: `TX-KL-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+        id: `tx-${Date.now().toString(36)}`,
+        reference: `DEP-IL-${Date.now().toString().slice(-5)}`,
         clubId: exp.clubId,
         clubName: exp.clubName,
         type: "expense",
-        amountFcfa: -exp.amountFcfa,
-        description: `Paiement dépense ${exp.activityName}${ref ? ` (Justificatif ${ref})` : ""}`,
+        amountFcfa: exp.amountFcfa,
+        description: `${exp.activityName} — ${exp.purpose}`,
+        receiptRef: receiptReference.trim(),
         occurredAt: new Date().toISOString(),
         verifiedByName: `${currentUser.firstName} ${currentUser.lastName}`,
       };
       setState((prev) => ({
         ...prev,
-        expenses: prev.expenses.map((e) => (e.id === expenseId ? { ...e, status: ref ? "closed" : "paid", receiptReference: ref || undefined } : e)),
+        expenses: prev.expenses.map((e) =>
+          e.id === expenseId ? { ...e, status: "closed", receiptReference: receiptReference.trim() } : e
+        ),
         budgets: prev.budgets.map((b) =>
-          b.clubId === exp.clubId ? { ...b, committedFcfa: Math.max(0, b.committedFcfa - exp.amountFcfa), paidFcfa: b.paidFcfa + exp.amountFcfa } : b
+          b.clubId === exp.clubId
+            ? { ...b, committedFcfa: Math.max(0, b.committedFcfa - exp.amountFcfa), paidFcfa: b.paidFcfa + exp.amountFcfa }
+            : b
         ),
         transactions: [tx, ...prev.transactions],
-        auditLogs: appendAudit(prev, currentUser, ref ? "EXPENSE_CLOSED" : "EXPENSE_PAID", "FinancialTransaction", tx.reference, `Décaissement ${exp.amountFcfa} FCFA (${tx.reference})`, "finance"),
+        auditLogs: appendAudit(prev, currentUser, "EXPENSE_PAID_CLOSED", "Transaction", tx.reference, `Paiement rapproché (${tx.amountFcfa} FCFA)`, "finance"),
       }));
-      pushToast({ tone: "success", title: ref ? t("Dépense payée et clôturée") : t("Paiement enregistré"), detail: t("Écriture immuable {ref} créée.", { ref: tx.reference }) });
+      pushToast({ tone: "success", title: "Paiement enregistré & clôturé", detail: tx.reference });
     },
-    [isOnline, currentUser, state.expenses, pushToast]
+    [isOnline, state.expenses, currentUser, pushToast]
   );
 
-  const correctTransaction = useCallback(
-    (transactionId: string, reason: string) => {
-      if (!isOnline) {
-        pushToast({ tone: "error", title: t("Mode hors ligne"), detail: t("Aucune opération comptable hors connexion.") });
-        return;
-      }
-      if (currentUser.role !== "bde_president" && currentUser.role !== "super_admin") {
-        pushToast({ tone: "error", title: t("Permission insuffisante"), detail: t("Seul le BDE ou Super Admin peut émettre une écriture corrective.") });
-        return;
-      }
+  const recordRevenueTransaction: IugeeLifeContextValue["recordRevenueTransaction"] = useCallback(
+    (input) => {
+      if (!isOnline) return;
+      const club = state.clubs.find((c) => c.id === input.clubId);
+      const tx: FinancialTransaction = {
+        id: `tx-rev-${Date.now().toString(36)}`,
+        reference: `REC-IL-${Date.now().toString().slice(-5)}`,
+        clubId: input.clubId,
+        clubName: club?.name || "Caisse centrale IUGEE",
+        type: input.type,
+        amountFcfa: Math.max(0, input.amountFcfa),
+        description: input.description.trim(),
+        paymentMethod: input.paymentMethod.trim(),
+        receiptRef: input.receiptRef?.trim() || "",
+        occurredAt: new Date().toISOString(),
+        verifiedByName: `${currentUser.firstName} ${currentUser.lastName}`,
+      };
+      setState((prev) => ({
+        ...prev,
+        transactions: [tx, ...prev.transactions],
+        auditLogs: appendAudit(prev, currentUser, "REVENUE_RECORDED", "Transaction", tx.reference, `Recette ${tx.type} : ${tx.amountFcfa} FCFA`, "finance"),
+      }));
+      pushToast({ tone: "success", title: "Recette enregistrée au grand livre", detail: tx.reference });
+    },
+    [isOnline, state.clubs, currentUser, pushToast]
+  );
+
+  const correctTransaction: IugeeLifeContextValue["correctTransaction"] = useCallback(
+    (transactionId, reason) => {
+      if (!reason.trim()) return;
       const orig = state.transactions.find((x) => x.id === transactionId);
       if (!orig) return;
-      if (!reason.trim()) {
-        pushToast({ tone: "error", title: t("Motif obligatoire"), detail: t("Une écriture corrective exige un motif écrit.") });
-        return;
-      }
-      const correction: FinancialTransaction = {
-        id: `tx-corr-${Date.now()}`,
-        reference: `CORR-KL-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+      const corr: FinancialTransaction = {
+        id: `tx-corr-${Date.now().toString(36)}`,
+        reference: `CORR-IL-${Date.now().toString().slice(-5)}`,
         clubId: orig.clubId,
         clubName: orig.clubName,
         type: "correction",
@@ -2074,250 +2493,342 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
       };
       setState((prev) => ({
         ...prev,
-        transactions: [correction, ...prev.transactions],
-        auditLogs: appendAudit(prev, currentUser, "TRANSACTION_CORRECTED", "FinancialTransaction", correction.reference, `Contre-passation ${orig.reference} -> ${correction.reference}`, "finance"),
+        transactions: [corr, ...prev.transactions],
+        auditLogs: appendAudit(prev, currentUser, "TRANSACTION_CORRECTED", "Transaction", corr.reference, `Contre-passation motivée de ${orig.reference}`, "finance"),
       }));
-      pushToast({ tone: "info", title: t("Écriture corrective enregistrée"), detail: t("L'opération initiale reste intacte pour la piste d'audit.") });
+      pushToast({ tone: "warning", title: "Écriture corrective enregistrée", detail: corr.reference });
     },
-    [isOnline, currentUser, state.transactions, pushToast]
+    [state.transactions, currentUser, pushToast]
   );
 
-  // --- Press & Whispers ---
-  const submitArticle = useCallback(
-    (input: { rubric: PressRubric; title: string; body: string; isAnonymous: boolean; pseudonym?: string; clubTag?: string }) => {
-      const isWhispers = input.rubric === "keyce_whispers" || input.isAnonymous;
+  const addEquipment: IugeeLifeContextValue["addEquipment"] = useCallback((input) => {
+    setState((prev) => ({
+      ...prev,
+      equipment: [{ ...input, id: `eq-${Date.now().toString(36)}` }, ...prev.equipment],
+    }));
+    pushToast({ tone: "success", title: "Équipement ajouté à l'inventaire" });
+  }, [pushToast]);
+
+  const updateEquipment: IugeeLifeContextValue["updateEquipment"] = useCallback((id, patch) => {
+    setState((prev) => ({ ...prev, equipment: prev.equipment.map((e) => (e.id === id ? { ...e, ...patch } : e)) }));
+    pushToast({ tone: "success", title: "Inventaire mis à jour" });
+  }, [pushToast]);
+
+  const deleteEquipment: IugeeLifeContextValue["deleteEquipment"] = useCallback((id) => {
+    setState((prev) => ({ ...prev, equipment: prev.equipment.filter((e) => e.id !== id) }));
+    pushToast({ tone: "warning", title: "Équipement retiré de l'inventaire" });
+  }, [pushToast]);
+
+  // ---- Press & Whispers ----
+  const submitArticle: IugeeLifeContextValue["submitArticle"] = useCallback(
+    (input) => {
+      const isWhisper = input.rubric === "iugee_whispers" || input.isAnonymous;
       const art: PressArticle = {
-        id: `art-${Date.now()}`,
+        id: `art-${Date.now().toString(36)}`,
         rubric: input.rubric,
         title: input.title.trim(),
-        excerpt: input.body.trim().slice(0, 140) + (input.body.length > 140 ? "..." : ""),
+        excerpt: input.body.trim().slice(0, 140),
         body: input.body.trim(),
         authorId: currentUser.id,
-        displayAuthor: isWhispers ? `${input.pseudonym?.trim() || "Anonyme"} (en modération)` : `${currentUser.firstName} ${currentUser.lastName}`,
-        isAnonymous: isWhispers,
-        pseudonym: input.pseudonym?.trim(),
-        moderationStatus: "pending_moderation",
+        displayAuthor: isWhisper
+          ? `Anonyme (${input.pseudonym?.trim() || "Voix Campus"})`
+          : `${currentUser.firstName} ${currentUser.lastName}`,
+        isAnonymous: isWhisper,
+        pseudonym: input.pseudonym?.trim() || undefined,
+        consentVerified: Boolean(input.consentVerified),
+        moderationStatus: isWhisper || !canModeratePress(currentUser.role) ? "pending_moderation" : "published",
+        publishedAt: !isWhisper && canModeratePress(currentUser.role) ? new Date().toISOString() : undefined,
         createdAt: new Date().toISOString(),
         readTimeMin: Math.max(1, Math.ceil(input.body.split(/\s+/).length / 180)),
         views: 0,
-        clubTag: input.clubTag,
+        clubTag: input.clubTag?.trim() || undefined,
       };
       setState((prev) => ({
         ...prev,
         articles: [art, ...prev.articles],
-        auditLogs: appendAudit(prev, currentUser, "PRESS_SUBMITTED", "Article", art.id, `Soumission ${art.rubric}`, "governance"),
+        auditLogs: appendAudit(
+          prev,
+          currentUser,
+          isWhisper ? "WHISPER_SUBMITTED" : "PRESS_SUBMITTED",
+          "PressArticle",
+          art.id,
+          isWhisper ? "Message anonyme soumis en file de modération (identité non exposée)" : `Article « ${art.title} » soumis`,
+          "governance"
+        ),
       }));
       pushToast({
         tone: "success",
-        title: isWhispers ? t("Whisper envoyé en modération") : t("Article soumis à la rédaction"),
-        detail: t("Conformément à la charte éditoriale, une validation humaine précède toute publication."),
+        title: art.moderationStatus === "published" ? "Article publié" : "Transmis à la modération",
       });
     },
     [currentUser, pushToast]
   );
 
-  const moderateArticle = useCallback(
-    (articleId: string, decision: "publish" | "reject" | "retract", note: string) => {
-      if (!canModeratePress(currentUser.role)) {
-        pushToast({ tone: "error", title: t("Accès réservé"), detail: t("Seule la rédaction habilitée / gouvernance peut modérer.") });
-        return;
-      }
-      const nextStatus = decision === "publish" ? "published" : decision === "retract" ? "retracted" : "rejected";
+  const updateArticle: IugeeLifeContextValue["updateArticle"] = useCallback((articleId, patch) => {
+    setState((prev) => ({ ...prev, articles: prev.articles.map((a) => (a.id === articleId ? { ...a, ...patch } : a)) }));
+    pushToast({ tone: "success", title: "Publication mise à jour" });
+  }, [pushToast]);
+
+  const deleteArticle: IugeeLifeContextValue["deleteArticle"] = useCallback((articleId) => {
+    setState((prev) => ({ ...prev, articles: prev.articles.filter((a) => a.id !== articleId) }));
+    pushToast({ tone: "warning", title: "Publication supprimée" });
+  }, [pushToast]);
+
+  const moderateArticle: IugeeLifeContextValue["moderateArticle"] = useCallback(
+    (articleId, decision, note) => {
+      if (!canModeratePress(currentUser.role)) return;
+      const map: Record<typeof decision, PressArticle["moderationStatus"]> = {
+        publish: "published",
+        needs_revision: "needs_revision",
+        escalate: "escalated",
+        reject: "rejected",
+        retract: "retracted",
+      };
       setState((prev) => ({
         ...prev,
         articles: prev.articles.map((a) =>
           a.id === articleId
             ? {
                 ...a,
-                moderationStatus: nextStatus,
-                moderationNote: note.trim() || `Décision : ${decision}`,
+                moderationStatus: map[decision],
+                moderationNote: note.trim() || a.moderationNote,
                 moderatedByName: `${currentUser.firstName} ${currentUser.lastName}`,
-                displayAuthor: a.isAnonymous ? `${a.pseudonym || "Étudiant anonyme"} (${decision === "publish" ? "modéré" : nextStatus})` : a.displayAuthor,
+                secondReviewByName: a.moderationStatus === "escalated" ? `${currentUser.firstName} ${currentUser.lastName}` : a.secondReviewByName,
                 publishedAt: decision === "publish" ? new Date().toISOString() : a.publishedAt,
               }
             : a
         ),
-        auditLogs: appendAudit(prev, currentUser, `PRESS_${decision.toUpperCase()}`, "Article", articleId, `Modération (${decision})`, "governance"),
+        auditLogs: appendAudit(prev, currentUser, "PRESS_MODERATED", "PressArticle", articleId, `Modération : ${decision}`, "governance"),
       }));
-      pushToast({ tone: "success", title: t("Modération appliquée"), detail: t("Statut mis à jour : {status}.", { status: nextStatus }) });
+      pushToast({ tone: "success", title: "Décision de modération enregistrée" });
     },
     [currentUser, pushToast]
   );
 
-  // --- Partners, Opportunities, Impact, Expo, Passport ---
-  const updatePartnerStatus = useCallback(
-    (partnerId: string, status: PartnerLead["status"]) => {
-      if (!isGovernance(currentUser.role)) {
-        pushToast({ tone: "error", title: t("Accès réservé"), detail: t("Seule la coordination/BDE met à jour le pipeline partenaires.") });
-        return;
+  const reportWhisperArticle: IugeeLifeContextValue["reportWhisperArticle"] = useCallback(
+    async (input) => {
+      if (dataMode === "production") {
+        const res = await fetch("/api/whisper-reports", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          skipNextSyncRef.current = true;
+          setState((prev) => ({ ...prev, whisperReports: [data.report, ...prev.whisperReports] }));
+        }
+      } else {
+        const r: WhisperReportItem = {
+          id: `rep-${Date.now()}`,
+          ...input,
+          status: "open",
+          resolutionNote: "",
+          resolvedByName: "",
+          createdAt: new Date().toISOString(),
+        };
+        setState((prev) => ({ ...prev, whisperReports: [r, ...prev.whisperReports] }));
+      }
+      pushToast({ tone: "info", title: "Signalement enregistré", detail: "La cellule de modération va l'examiner rapidement." });
+    },
+    [dataMode, pushToast]
+  );
+
+  const resolveWhisperReport: IugeeLifeContextValue["resolveWhisperReport"] = useCallback(
+    async (reportId, status, resolutionNote) => {
+      if (!canModerateWhispers(currentUser.role)) return;
+      if (dataMode === "production") {
+        await fetch("/api/whisper-reports", {
+          method: "PATCH",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: reportId, status, resolutionNote }),
+        });
+        skipNextSyncRef.current = true;
       }
       setState((prev) => ({
         ...prev,
-        partners: prev.partners.map((p) => (p.id === partnerId ? { ...p, status } : p)),
-        auditLogs: appendAudit(prev, currentUser, "PARTNER_STATUS_UPDATED", "PartnerLead", partnerId, `Statut partenaire : ${status}`, "governance"),
+        whisperReports: prev.whisperReports.map((r) =>
+          r.id === reportId
+            ? { ...r, status, resolutionNote, resolvedByName: `${currentUser.firstName} ${currentUser.lastName}`, resolvedAt: new Date().toISOString() }
+            : r
+        ),
       }));
-      pushToast({ tone: "success", title: t("Statut partenaire mis à jour") });
+      pushToast({ tone: "success", title: "Signalement traité" });
     },
-    [currentUser, pushToast]
+    [dataMode, currentUser, pushToast]
   );
 
-  const addPartnerLead = useCallback(
-    (input: { organization: string; domain: string; relevance: string; publicContact: string; targetClub: string }) => {
-      const lead: PartnerLead = {
-        id: `part-${Date.now()}`,
-        organization: input.organization.trim(),
-        domain: input.domain.trim(),
-        relevance: input.relevance.trim(),
-        publicContact: input.publicContact.trim(),
-        status: "to_qualify",
-        consentVerified: false,
-        targetClubs: input.targetClub ? [input.targetClub] : ["KEYCE CAMPUS LIFE"],
-        upcomingInterventions: [],
-      };
-      setState((prev) => ({
-        ...prev,
-        partners: [lead, ...prev.partners],
-        auditLogs: appendAudit(prev, currentUser, "PARTNER_LEAD_ADDED", "PartnerLead", lead.id, `Nouvelle piste : ${lead.organization}`, "info"),
-      }));
-      pushToast({ tone: "success", title: t("Piste partenaire ajoutée"), detail: t("Statut initial : À qualifier (contact à vérifier).") });
-    },
-    [currentUser, pushToast]
-  );
+  // ---- Partners, Sponsors, Opportunities, Impact, Expo, Passport ----
+  const updatePartnerStatus: IugeeLifeContextValue["updatePartnerStatus"] = useCallback((partnerId, status) => {
+    setState((prev) => ({ ...prev, partners: prev.partners.map((p) => (p.id === partnerId ? { ...p, status } : p)) }));
+    pushToast({ tone: "success", title: "Statut partenaire mis à jour" });
+  }, [pushToast]);
 
-  const addOpportunity = useCallback(
-    (input: { title: string; organization: string; type: OpportunityItem["type"]; deadline: string; location: string; summary: string; tags: string[] }) => {
-      const opp: OpportunityItem = {
-        id: `opp-${Date.now()}`,
-        title: input.title.trim(),
-        organization: input.organization.trim(),
-        type: input.type,
-        deadline: input.deadline,
-        location: input.location.trim(),
-        summary: input.summary.trim(),
-        tags: input.tags.filter(Boolean),
-        verifiedBy: `${currentUser.firstName} ${currentUser.lastName}`,
-        savedByUserIds: [],
-      };
-      setState((prev) => ({ ...prev, opportunities: [opp, ...prev.opportunities] }));
-      pushToast({ tone: "success", title: t("Opportunité publiée") });
-    },
-    [currentUser, pushToast]
-  );
+  const addPartnerLead: IugeeLifeContextValue["addPartnerLead"] = useCallback((input) => {
+    const p: PartnerLead = {
+      id: `part-${Date.now().toString(36)}`,
+      organization: input.organization,
+      domain: input.domain,
+      relevance: input.relevance,
+      publicContact: input.publicContact,
+      status: "to_qualify",
+      consentVerified: false,
+      targetClubs: [input.targetClub],
+      upcomingInterventions: [],
+    };
+    setState((prev) => ({ ...prev, partners: [p, ...prev.partners] }));
+    pushToast({ tone: "success", title: "Partenaire ajouté" });
+  }, [pushToast]);
 
-  const toggleSaveOpportunity = useCallback(
-    (opportunityId: string) => {
-      setState((prev) => ({
-        ...prev,
-        opportunities: prev.opportunities.map((o) => {
-          if (o.id !== opportunityId) return o;
-          const exists = o.savedByUserIds.includes(currentUser.id);
-          return { ...o, savedByUserIds: exists ? o.savedByUserIds.filter((id) => id !== currentUser.id) : [...o.savedByUserIds, currentUser.id] };
-        }),
-      }));
-    },
-    [currentUser.id]
-  );
+  const deletePartnerLead = useCallback((partnerId: string) => {
+    setState((prev) => ({ ...prev, partners: prev.partners.filter((p) => p.id !== partnerId) }));
+    pushToast({ tone: "warning", title: "Partenaire supprimé" });
+  }, [pushToast]);
 
-  const addImpactProject = useCallback(
-    (input: { title: string; clubId: string; authors: string[]; summary: string; outcomeMetric: string; tags: string[] }) => {
-      const club = state.clubs.find((c) => c.id === input.clubId);
-      const proj: ImpactProject = {
-        id: `imp-${Date.now()}`,
-        title: input.title.trim(),
-        clubId: input.clubId,
-        clubName: club?.name || "KEYCE CAMPUS LIFE",
-        dimension: club?.dimension || "tech",
-        authors: input.authors.filter(Boolean),
-        summary: input.summary.trim(),
-        outcomeMetric: input.outcomeMetric.trim(),
-        consentVerified: true,
-        publishedDate: new Date().toISOString().slice(0, 10),
-        tags: input.tags.filter(Boolean),
-        endorsements: 0,
-      };
-      setState((prev) => ({ ...prev, impactProjects: [proj, ...prev.impactProjects] }));
-      pushToast({ tone: "success", title: t("Projet publié sur l'Impact Wall") });
-    },
-    [state.clubs, pushToast]
-  );
+  const addSponsorNeed: IugeeLifeContextValue["addSponsorNeed"] = useCallback((input) => {
+    setState((prev) => ({ ...prev, sponsorNeeds: [{ ...input, id: `sp-${Date.now().toString(36)}` }, ...prev.sponsorNeeds] }));
+    pushToast({ tone: "success", title: "Besoin sponsoring publié" });
+  }, [pushToast]);
 
-  const endorseImpactProject = useCallback(
-    (projectId: string) => {
-      setState((prev) => ({
-        ...prev,
-        impactProjects: prev.impactProjects.map((p) => (p.id === projectId ? { ...p, endorsements: p.endorsements + 1 } : p)),
-      }));
-      pushToast({ tone: "success", title: t("Soutien enregistré sur l'Impact Wall") });
-    },
-    [pushToast]
-  );
+  const deleteSponsorNeed = useCallback((id: string) => {
+    setState((prev) => ({ ...prev, sponsorNeeds: prev.sponsorNeeds.filter((s) => s.id !== id) }));
+  }, []);
 
-  const addExpoStand = useCallback(
-    (input: { standNumber: string; clubId: string; zone: string; demoTitle: string; demoDescription: string; sponsorPitch: string }) => {
-      const club = state.clubs.find((c) => c.id === input.clubId);
-      const stand: ExpoStand = {
-        id: `st-${Date.now()}`,
-        standNumber: input.standNumber.trim().toUpperCase(),
-        clubId: input.clubId,
-        clubName: club?.name || "KEYCE CLUB",
-        dimension: club?.dimension || "tech",
-        zone: input.zone.trim(),
-        demoTitle: input.demoTitle.trim(),
-        demoDescription: input.demoDescription.trim(),
-        sponsorPitch: input.sponsorPitch.trim(),
-        qrStandCode: generateOpaqueQrToken("EXPO"),
-        visitorsCount: 0,
-      };
-      setState((prev) => ({ ...prev, expoStands: [stand, ...prev.expoStands] }));
-      pushToast({ tone: "success", title: t("Stand ajouté à KEYCE CLUB EXPO") });
-    },
-    [state.clubs, pushToast]
-  );
+  const addOpportunity: IugeeLifeContextValue["addOpportunity"] = useCallback((input) => {
+    const opp: OpportunityItem = {
+      ...input,
+      id: `opp-${Date.now().toString(36)}`,
+      verifiedBy: `${currentUser.firstName} ${currentUser.lastName}`,
+      savedByUserIds: [],
+    };
+    setState((prev) => ({ ...prev, opportunities: [opp, ...prev.opportunities] }));
+    pushToast({ tone: "success", title: "Opportunité publiée" });
+  }, [currentUser, pushToast]);
 
-  const checkInExpoStand = useCallback(
-    (standId: string) => {
-      setState((prev) => ({
-        ...prev,
-        expoStands: prev.expoStands.map((s) => (s.id === standId ? { ...s, visitorsCount: s.visitorsCount + 1 } : s)),
-      }));
-      pushToast({ tone: "success", title: t("Visite de stand enregistrée"), detail: t("QR découverte scanné sur KEYCE CLUB EXPO.") });
-    },
-    [pushToast]
-  );
+  const deleteOpportunity = useCallback((id: string) => {
+    setState((prev) => ({ ...prev, opportunities: prev.opportunities.filter((o) => o.id !== id) }));
+    pushToast({ tone: "warning", title: "Opportunité supprimée" });
+  }, [pushToast]);
 
-  const addPassportSkill = useCallback(
-    (skill: string) => {
-      const clean = skill.trim();
-      if (!clean) return;
-      setState((prev) => ({
-        ...prev,
-        talentPassport: {
-          ...prev.talentPassport,
-          skills: prev.talentPassport.skills.includes(clean) ? prev.talentPassport.skills : [...prev.talentPassport.skills, clean],
-        },
-      }));
-      pushToast({ tone: "success", title: t("Compétence ajoutée au Talent Passport") });
-    },
-    [pushToast]
-  );
+  const toggleSaveOpportunity = useCallback((opportunityId: string) => {
+    setState((prev) => ({
+      ...prev,
+      opportunities: prev.opportunities.map((o) =>
+        o.id === opportunityId
+          ? {
+              ...o,
+              savedByUserIds: o.savedByUserIds.includes(currentUser.id)
+                ? o.savedByUserIds.filter((x) => x !== currentUser.id)
+                : [...o.savedByUserIds, currentUser.id],
+            }
+          : o
+      ),
+    }));
+  }, [currentUser.id]);
 
-  const addPassportProject = useCallback(
-    (title: string, clubName: string, role: string) => {
-      if (!title.trim()) return;
-      setState((prev) => ({
-        ...prev,
-        talentPassport: {
-          ...prev.talentPassport,
-          projects: [
-            { id: `tp-${Date.now()}`, title: title.trim(), clubName: clubName.trim() || "KEYCE CAMPUS LIFE", role: role.trim() || "Contributeur", date: new Date().toLocaleDateString("fr-FR", { month: "long", year: "numeric" }), verified: false },
-            ...prev.talentPassport.projects,
-          ],
-        },
-      }));
-      pushToast({ tone: "success", title: t("Réalisation ajoutée au portfolio") });
-    },
-    [pushToast]
-  );
+  const addImpactProject: IugeeLifeContextValue["addImpactProject"] = useCallback((input) => {
+    const club = state.clubs.find((c) => c.id === input.clubId);
+    const prj: ImpactProject = {
+      id: `imp-${Date.now().toString(36)}`,
+      title: input.title,
+      clubId: input.clubId,
+      clubName: club?.name || "IUGEE LIFE",
+      schoolName: currentUser.schoolName || "",
+      dimension: club?.dimension || "creative",
+      authors: input.authors,
+      summary: input.summary,
+      outcomeMetric: input.outcomeMetric,
+      consentVerified: input.consentVerified,
+      publishedDate: new Date().toISOString().slice(0, 10),
+      tags: input.tags,
+      endorsements: 0,
+    };
+    setState((prev) => ({ ...prev, impactProjects: [prj, ...prev.impactProjects] }));
+    pushToast({ tone: "success", title: "Projet ajouté à l'Impact Wall" });
+  }, [state.clubs, currentUser.schoolName, pushToast]);
+
+  const deleteImpactProject = useCallback((id: string) => {
+    setState((prev) => ({ ...prev, impactProjects: prev.impactProjects.filter((p) => p.id !== id) }));
+  }, []);
+
+  const endorseImpactProject = useCallback((projectId: string) => {
+    setState((prev) => ({
+      ...prev,
+      impactProjects: prev.impactProjects.map((p) => (p.id === projectId ? { ...p, endorsements: p.endorsements + 1 } : p)),
+    }));
+  }, []);
+
+  const addExpoStand: IugeeLifeContextValue["addExpoStand"] = useCallback((input) => {
+    const club = state.clubs.find((c) => c.id === input.clubId);
+    const stand: ExpoStand = {
+      id: `stand-${Date.now().toString(36)}`,
+      standNumber: input.standNumber,
+      clubId: input.clubId,
+      clubName: club?.name || "Club IUGEE",
+      dimension: club?.dimension || "leisure",
+      zone: input.zone,
+      demoTitle: input.demoTitle,
+      demoDescription: input.demoDescription,
+      sponsorPitch: input.sponsorPitch,
+      qrStandCode: generateOpaqueQrToken("EXPO"),
+      visitorsCount: 0,
+    };
+    setState((prev) => ({ ...prev, expoStands: [...prev.expoStands, stand] }));
+    pushToast({ tone: "success", title: "Stand EXPO ajouté" });
+  }, [state.clubs, pushToast]);
+
+  const deleteExpoStand = useCallback((standId: string) => {
+    setState((prev) => ({ ...prev, expoStands: prev.expoStands.filter((s) => s.id !== standId) }));
+  }, []);
+
+  const checkInExpoStand = useCallback((standId: string) => {
+    setState((prev) => ({
+      ...prev,
+      expoStands: prev.expoStands.map((s) => (s.id === standId ? { ...s, visitorsCount: s.visitorsCount + 1 } : s)),
+    }));
+    pushToast({ tone: "success", title: "Visite stand enregistrée" });
+  }, [pushToast]);
+
+  const addPassportSkill = useCallback((skill: string) => {
+    const clean = skill.trim();
+    if (!clean) return;
+    setState((prev) => ({
+      ...prev,
+      talentPassport: prev.talentPassport.skills.includes(clean)
+        ? prev.talentPassport
+        : { ...prev.talentPassport, skills: [...prev.talentPassport.skills, clean] },
+    }));
+  }, []);
+
+  const removePassportSkill = useCallback((skill: string) => {
+    setState((prev) => ({
+      ...prev,
+      talentPassport: { ...prev.talentPassport, skills: prev.talentPassport.skills.filter((s) => s !== skill) },
+    }));
+  }, []);
+
+  const addPassportProject = useCallback((title: string, clubName: string, role: string) => {
+    setState((prev) => ({
+      ...prev,
+      talentPassport: {
+        ...prev.talentPassport,
+        projects: [
+          {
+            id: `tp-${Date.now()}`,
+            title: title.trim(),
+            clubName: clubName.trim() || "IUGEE LIFE",
+            role: role.trim() || "Contributeur",
+            date: new Date().toLocaleDateString("fr-FR", { month: "long", year: "numeric" }),
+            verified: false,
+          },
+          ...prev.talentPassport.projects,
+        ],
+      },
+    }));
+    pushToast({ tone: "success", title: "Réalisation ajoutée" });
+  }, [pushToast]);
 
   const markAllNotificationsRead = useCallback(() => {
     setState((prev) => ({ ...prev, notifications: prev.notifications.map((n) => ({ ...n, read: true })) }));
@@ -2331,41 +2842,23 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "reset_workspace" }),
       })
-        .then((res) => {
-          if (res.ok) return loadWorkspaceFromServer();
-          return false;
-        })
+        .then((res) => (res.ok ? loadWorkspaceFromServer() : false))
         .then((ok) => {
-          if (ok) {
-            pushToast({
-              tone: "info",
-              title: t("Base neutre réinitialisée"),
-              detail: t("Les comptes utilisateurs ont été conservés en sécurité."),
-            });
-          } else {
-            pushToast({
-              tone: "error",
-              title: t("Action réservée"),
-              detail: t("Seul le Super Administrateur peut réinitialiser la base."),
-            });
-          }
-        })
-        .catch(() => undefined);
+          pushToast(
+            ok
+              ? { tone: "info", title: "Base neutre réinitialisée", detail: "Utilisateurs et écoles conservés." }
+              : { tone: "error", title: "Action réservée à l'Administrateur technique." }
+          );
+        });
       return;
     }
-
-    const fresh = buildDevSandboxState();
-    try {
-      sessionStorage.removeItem(STORAGE_DEV_KEY);
-    } catch {
-      // ignore
-    }
-    setState({ ...fresh, darkMode: state.darkMode });
-    pushToast({ tone: "info", title: t("Données de test réinitialisées") });
+    sessionStorage.removeItem(STORAGE_DEV_KEY);
+    setState({ ...buildDevSandboxState(), darkMode: state.darkMode });
+    pushToast({ tone: "info", title: "Sandbox de test réinitialisée" });
   }, [dataMode, loadWorkspaceFromServer, state.darkMode, pushToast]);
 
   return (
-    <KeyceLifeContext.Provider
+    <IugeeLifeContext.Provider
       value={{
         ...state,
         dataMode,
@@ -2384,58 +2877,102 @@ export function KeyceLifeProvider({ children }: { children: React.ReactNode }) {
         toggleDarkMode,
         switchUser,
         loginWithCredentials,
-        loginByEmail,
         logout,
         registerStudentAccount,
         updateOwnProfile,
         changeOwnPassword,
-        updateUserRole,
+        saveConsent,
+        adminCreateSchool,
+        adminUpdateSchool,
+        adminDeleteSchool,
         adminCreateUser,
         adminUpdateUser,
         adminDeleteUser,
         adminResetUserPassword,
         proposeClub,
+        updateClub,
+        deleteClub,
         reviewClubByCoordinator,
         decideClubByBde,
+        addClubQuarterlyReview,
         joinClub,
+        updateMembershipStatus,
         verifyMembershipFee,
         createEvent,
+        updateEvent,
+        deleteEvent,
+        cancelEventWithReason,
+        submitActivityReport,
         registerForEvent,
         cancelEventRegistration,
         issueQrTokenForEvent,
+        openQrSession,
+        closeQrSession,
         scanQrToken,
+        recordManualAttendance,
+        submitJustification,
+        reviewJustification,
+        appealJustification,
+        openDisciplinaryCase,
+        updateDisciplinaryCase,
+        addTask,
+        updateTask,
+        deleteTask,
+        addAnnouncement,
+        deleteAnnouncement,
+        createSurvey,
+        toggleSurveyStatus,
+        submitSurveyResponse,
         createBudget,
+        updateBudget,
+        deleteBudget,
         submitExpense,
         reviewExpense,
         decideExpense,
         payExpense,
+        recordRevenueTransaction,
         correctTransaction,
+        addEquipment,
+        updateEquipment,
+        deleteEquipment,
         submitArticle,
+        updateArticle,
+        deleteArticle,
         moderateArticle,
+        reportWhisperArticle,
+        resolveWhisperReport,
         updatePartnerStatus,
         addPartnerLead,
+        deletePartnerLead,
+        addSponsorNeed,
+        deleteSponsorNeed,
         addOpportunity,
+        deleteOpportunity,
         toggleSaveOpportunity,
         addImpactProject,
+        deleteImpactProject,
         endorseImpactProject,
         addExpoStand,
+        deleteExpoStand,
         checkInExpoStand,
         addPassportSkill,
+        removePassportSkill,
         addPassportProject,
         markAllNotificationsRead,
         resetCurrentWorkspace,
-        resetDemoState: resetCurrentWorkspace,
       }}
     >
       {children}
-    </KeyceLifeContext.Provider>
+    </IugeeLifeContext.Provider>
   );
 }
 
-export function useKeyceLife() {
-  const ctx = useContext(KeyceLifeContext);
-  if (!ctx) {
-    throw new Error("useKeyceLife must be used inside KeyceLifeProvider");
-  }
+export function useIugeeLife() {
+  const ctx = useContext(IugeeLifeContext);
+  if (!ctx) throw new Error("useIugeeLife must be used inside IugeeLifeProvider");
   return ctx;
 }
+
+// Backward-compatible aliases so existing imports stay valid during migration
+export const KeyceLifeProvider = IugeeLifeProvider;
+export const useKeyceLife = useIugeeLife;

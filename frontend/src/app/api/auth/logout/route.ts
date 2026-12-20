@@ -5,6 +5,7 @@ import {
   insertAuditLog,
   revokeCurrentSession,
 } from "@/server/auth";
+import { normalizeRole } from "@/lib/rules";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ export async function POST() {
     await insertAuditLog({
       actorId: actor.id,
       actorName: `${actor.first_name} ${actor.last_name}`,
-      actorRole: actor.role,
+      actorRole: normalizeRole(actor.role),
       action: "AUTH_LOGOUT",
       entityType: "User",
       entityId: actor.id,

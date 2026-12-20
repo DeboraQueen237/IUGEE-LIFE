@@ -6,6 +6,7 @@ import {
   type DbUserRow,
 } from "@/server/auth";
 import { ensureDatabaseReady, getPool } from "@/server/db";
+import { normalizeRole } from "@/lib/rules";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,8 @@ export async function PATCH(request: Request) {
     const body = (await request.json()) as {
       firstName?: string;
       lastName?: string;
+      schoolId?: string;
+      schoolName?: string;
       programme?: string;
       niveau?: string;
       organization?: string;
@@ -31,6 +34,8 @@ export async function PATCH(request: Request) {
 
     const firstName = (body.firstName ?? actor.first_name).trim() || actor.first_name;
     const lastName = (body.lastName ?? actor.last_name).trim() || actor.last_name;
+    const schoolId = (body.schoolId ?? actor.school_id ?? "").trim();
+    const schoolName = (body.schoolName ?? actor.school_name ?? "").trim();
     const programme = (body.programme ?? actor.programme).trim();
     const niveau = (body.niveau ?? actor.niveau).trim();
     const organization = (body.organization ?? actor.organization).trim();
@@ -40,7 +45,7 @@ export async function PATCH(request: Request) {
     const avatarIsPublic =
       body.avatarIsPublic !== undefined ? Boolean(body.avatarIsPublic) : actor.avatar_is_public;
     const preferredLang = body.preferredLang === "en" ? "en" : "fr";
-    const initials = `${firstName[0] ?? "K"}${lastName[0] ?? "L"}`.toUpperCase();
+    const initials = `${firstName[0] ?? "I"}${lastName[0] ?? "L"}`.toUpperCase();
 
     if (avatarUrl && avatarUrl.length > 350_000) {
       return NextResponse.json(
@@ -57,22 +62,26 @@ export async function PATCH(request: Request) {
       UPDATE kl_users
       SET first_name = $1,
           last_name = $2,
-          programme = $3,
-          niveau = $4,
-          organization = $5,
-          bio = $6,
-          phone = $7,
-          avatar_url = $8,
-          avatar_is_public = $9,
-          avatar_initials = $10,
-          preferred_lang = $11,
+          school_id = $3,
+          school_name = $4,
+          programme = $5,
+          niveau = $6,
+          organization = $7,
+          bio = $8,
+          phone = $9,
+          avatar_url = $10,
+          avatar_is_public = $11,
+          avatar_initials = $12,
+          preferred_lang = $13,
           updated_at = NOW()
-      WHERE id = $12
+      WHERE id = $14
       RETURNING *
       `,
       [
         firstName,
         lastName,
+        schoolId,
+        schoolName,
         programme,
         niveau,
         organization,
@@ -86,10 +95,11 @@ export async function PATCH(request: Request) {
       ]
     );
 
+    const role = normalizeRole(actor.role);
     await insertAuditLog({
       actorId: actor.id,
       actorName: `${firstName} ${lastName}`,
-      actorRole: actor.role,
+      actorRole: role,
       action: "PROFILE_UPDATED",
       entityType: "User",
       entityId: actor.id,
@@ -100,7 +110,7 @@ export async function PATCH(request: Request) {
     const updated = res.rows[0];
     return NextResponse.json({
       ok: true,
-      user: mapUserRow(updated, { id: updated.id, role: updated.role }),
+      user: mapUserRow(updated, { id: updated.id, role: normalizeRole(updated.role) }),
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Erreur de mise à jour du profil.";

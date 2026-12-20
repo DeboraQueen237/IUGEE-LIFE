@@ -8,6 +8,7 @@ import {
 import { ensureDatabaseReady, getPool } from "@/server/db";
 import { sendCredentialsEmail } from "@/server/mailer";
 import { generateServerPassword, hashPasswordServer } from "@/server/passwords";
+import { canManageUsers, normalizeRole } from "@/lib/rules";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,8 @@ export async function POST(
   if (!actor) {
     return NextResponse.json({ error: "Authentification requise." }, { status: 401 });
   }
-  if (actor.role !== "super_admin" && actor.role !== "bde_president") {
+  const actorRole = normalizeRole(actor.role);
+  if (!canManageUsers(actorRole)) {
     return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
   }
 
@@ -40,9 +42,9 @@ export async function POST(
   if (!target) {
     return NextResponse.json({ error: "Utilisateur introuvable." }, { status: 404 });
   }
-  if (target.role === "super_admin" && actor.role !== "super_admin") {
+  if (normalizeRole(target.role) === "super_admin" && actorRole !== "super_admin") {
     return NextResponse.json(
-      { error: "Seul un Super Administrateur peut réinitialiser ce compte." },
+      { error: "Seul un Administrateur technique peut réinitialiser ce compte." },
       { status: 403 }
     );
   }
@@ -63,13 +65,12 @@ export async function POST(
     [newHash, id]
   );
 
-  // Force re-login on existing sessions of that user
   await pool.query(`DELETE FROM kl_sessions WHERE user_id = $1`, [id]);
 
   const origin =
     request.headers.get("origin") ||
     process.env.NEXT_PUBLIC_APP_URL ||
-    "https://keyce-life.vercel.app";
+    "https://iugee-life.vercel.app";
 
   const mailResult = await sendCredentialsEmail({
     to: target.email,
@@ -108,7 +109,7 @@ export async function POST(
   await insertAuditLog({
     actorId: actor.id,
     actorName: `${actor.first_name} ${actor.last_name}`,
-    actorRole: actor.role,
+    actorRole,
     action: "USER_PASSWORD_RESET",
     entityType: "User",
     entityId: id,

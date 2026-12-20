@@ -3,26 +3,39 @@
 import React, { useMemo, useState } from "react";
 import {
   Calendar,
+  CalendarPlus,
   CheckCircle2,
-  Clock,
+  ClipboardList,
   Copy,
   Download,
-  MapPin,
+  FileText,
+  Lock,
+  Megaphone,
   Plus,
   QrCode,
   ScanLine,
-  ShieldCheck,
-  UserCheck,
-  Users,
+  Trash2,
   X,
 } from "lucide-react";
-import { useKeyceLife } from "@/context/KeyceLifeContext";
+import { useIugeeLife } from "@/context/KeyceLifeContext";
 import { useI18n } from "@/i18n/I18nContext";
 import { SvgQrCode } from "@/components/BrandSvgs";
-import { PageHeader, StatusBadge } from "@/components/UiPrimitives";
-import { canScanAttendance, formatDateFr } from "@/lib/rules";
-import { FRIDAY_SCHEDULE } from "@/lib/seedData";
-import type { CampusEvent, QRAttendanceToken } from "@/types";
+import {
+  EmptyStateCard,
+  PageHeader,
+  StatusBadge,
+  attendanceStatusMeta,
+  justificationStatusMeta,
+} from "@/components/UiPrimitives";
+import {
+  buildEventIcs,
+  canManageTasksAndAnnouncements,
+  canReviewJustifications,
+  canScanAttendance,
+  formatDateFr,
+  isGovernance,
+} from "@/lib/rules";
+import type { AbsenceJustification, AttendanceStatus, CampusEvent, QRAttendanceToken } from "@/types";
 
 export default function EventsPage() {
   const { t } = useI18n();
@@ -30,54 +43,96 @@ export default function EventsPage() {
     currentUser,
     clubs,
     events,
-    qrTokens,
     attendances,
+    qrSessions,
+    justifications,
+    tasks,
+    announcements,
     createEvent,
+    updateEvent,
+    deleteEvent,
+    cancelEventWithReason,
+    submitActivityReport,
     registerForEvent,
     cancelEventRegistration,
     issueQrTokenForEvent,
+    openQrSession,
+    closeQrSession,
     scanQrToken,
+    recordManualAttendance,
+    submitJustification,
+    reviewJustification,
+    appealJustification,
+    addTask,
+    updateTask,
+    deleteTask,
+    addAnnouncement,
+    deleteAnnouncement,
     pushToast,
-  } = useKeyceLife();
+  } = useIugeeLife();
 
-  const [activeTab, setActiveTab] = useState<"calendar" | "scanner">("calendar");
+  const [tab, setTab] = useState<"calendar" | "qr" | "justifications" | "tasks">("calendar");
   const [selectedEventId, setSelectedEventId] = useState<string>(events[0]?.id ?? "");
   const [generatedQr, setGeneratedQr] = useState<{ event: CampusEvent; token: QRAttendanceToken } | null>(null);
-  const [scanInput, setScanInput] = useState("");
+  const [scanToken, setScanToken] = useState("");
+  const [scanStatus, setScanStatus] = useState<AttendanceStatus>("present");
   const [correctionReason, setCorrectionReason] = useState("");
+  const [manualName, setManualName] = useState("");
+  const [manualReason, setManualReason] = useState("");
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [reportModal, setReportModal] = useState<CampusEvent | null>(null);
+  const [reportForm, setReportForm] = useState({ attendedCount: "20", expenseFcfa: "0", incomeFcfa: "0", satisfactionScore: "4", incidents: "", feedbackSummary: "" });
 
-  const [newEvt, setNewEvt] = useState({
-    clubId: clubs.find((c) => c.status === "active")?.id ?? "",
+  const [evtForm, setEvtForm] = useState({
+    clubId: clubs[0]?.id ?? "",
     title: "",
     description: "",
-    category: "workshop" as CampusEvent["category"],
-    startsAt: "2026-12-26T14:00",
-    endsAt: "2026-12-26T16:00",
-    venue: "Lab IA 201",
-    capacity: "30",
-    speaker: "",
+    category: "friday_session" as CampusEvent["category"],
+    startsAt: "2027-01-09T13:30",
+    endsAt: "2027-01-09T15:30",
+    venue: "",
+    capacity: "40",
+    costFcfa: "0",
+    isDropIn: true,
+    isMandatory: false,
+    attendanceRule: "",
   });
 
+  const [justForm, setJustForm] = useState({
+    eventId: events[0]?.id ?? "",
+    category: "academic" as AbsenceJustification["category"],
+    privateNote: "",
+    attachmentName: "",
+  });
+
+  const [taskForm, setTaskForm] = useState({ title: "", assigneeName: "", dueDate: "2027-01-10", clubId: clubs[0]?.id ?? "", priority: "medium" as const });
+  const [annForm, setAnnForm] = useState({ title: "", body: "", targetLabel: "Toutes les écoles IUGEE", scope: "global" as const });
+
   const canScan = canScanAttendance(currentUser.role);
+  const canReviewJust = canReviewJustifications(currentUser.role);
+  const canManageOps = canManageTasksAndAnnouncements(currentUser.role);
   const selectedEvent = events.find((e) => e.id === selectedEventId) ?? events[0];
-  const eventAttendances = useMemo(
-    () => attendances.filter((a) => a.eventId === selectedEvent?.id),
-    [attendances, selectedEvent]
-  );
+  const eventAttendances = useMemo(() => attendances.filter((a) => a.eventId === selectedEvent?.id), [attendances, selectedEvent]);
+
+  const inputClass = "w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3.5 py-2 text-xs outline-none focus:border-[#0D9488]";
+
+  const downloadIcs = (evt: CampusEvent) => {
+    const ics = buildEventIcs(evt);
+    const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${evt.id}.ics`;
+    a.click();
+    URL.revokeObjectURL(url);
+    pushToast({ tone: "success", title: t("Fichier agenda .ics téléchargé") });
+  };
 
   const exportAttendanceCsv = () => {
     if (!selectedEvent) return;
     const rows = [
-      [t("ID"), t("Événement"), t("Participant"), t("Scanné par"), t("Horodatage"), t("Correction motivée")],
-      ...eventAttendances.map((a) => [
-        a.id,
-        t(selectedEvent.title),
-        a.studentName,
-        a.scannedByName,
-        a.scannedAt,
-        a.correctionReason ? t(a.correctionReason) : "",
-      ]),
+      [t("ID"), t("Activité"), t("Participant"), t("Statut"), t("Méthode"), t("Scanné par"), t("Date"), t("Motif")],
+      ...eventAttendances.map((a) => [a.id, selectedEvent.title, a.studentName, a.status || "present", a.method || "qr_scan", a.scannedByName, a.scannedAt, a.correctionReason || ""]),
     ];
     const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -87,509 +142,408 @@ export default function EventsPage() {
     a.download = `presences-${selectedEvent.id}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    pushToast({ tone: "success", title: t("Export CSV téléchargé"), detail: t("{n} présence(s) exportée(s).", { n: eventAttendances.length }) });
-  };
-
-  const handleCreateEvent = (e: React.FormEvent) => {
-    e.preventDefault();
-    createEvent({
-      clubId: newEvt.clubId || null,
-      title: newEvt.title,
-      description: newEvt.description,
-      category: newEvt.category,
-      startsAt: newEvt.startsAt,
-      endsAt: newEvt.endsAt,
-      venue: newEvt.venue,
-      capacity: Number(newEvt.capacity) || 30,
-      speaker: newEvt.speaker,
-    });
-    setShowCreateModal(false);
-    setNewEvt({ ...newEvt, title: "", description: "", speaker: "" });
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={t("Calendrier campus & Pointage QR sans PII")}
-        title={t("Événements, Vendredis KEYCE & Présences")}
-        subtitle={t("Inscriptions avec contrôle strict de capacité et liste d'attente automatique, jetons QR temporaires sans données personnelles, anti-doublon et export CSV.")}
+        eyebrow={t("Agenda Inter-Écoles • Présence Équitable • Zéro PII")}
+        title={t("Calendrier, QR & Justificatifs")}
+        subtitle={t("Activités drop-in et obligatoires annoncées à l'avance, export .ics, pointage QR temporaire, justificatifs confidentiels, tâches et annonces.")}
         actions={
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab("calendar")}
-              className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
-                activeTab === "calendar"
-                  ? "bg-[#172554] text-white"
-                  : "surface-card text-slate-700 dark:text-slate-200"
-              }`}
-            >
-              {t("Calendrier ({n})", { n: events.length })}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("scanner")}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
-                activeTab === "scanner"
-                  ? "bg-[#0891B2] text-white"
-                  : "surface-card text-slate-700 dark:text-slate-200"
-              }`}
-            >
-              <ScanLine className="w-4 h-4" />
-              {t("Pointage QR & Présences")}
-            </button>
+            {[
+              { key: "calendar", label: t("Calendrier ({n})", { n: events.length }) },
+              { key: "qr", label: t("Présences QR") },
+              { key: "justifications", label: t("Justificatifs ({n})", { n: justifications.length }) },
+              { key: "tasks", label: t("Tâches & Annonces") },
+            ].map((tb) => (
+              <button key={tb.key} type="button" onClick={() => setTab(tb.key as typeof tab)} className={`rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer ${tab === tb.key ? "bg-[#0F2744] text-white" : "surface-card"}`}>
+                {tb.label}
+              </button>
+            ))}
             {canScan && (
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#6D28D9] hover:bg-violet-700 text-white px-4 py-2 text-xs font-bold cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                {t("Créer un événement")}
+              <button type="button" onClick={() => setShowCreateModal(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] text-white px-4 py-2 text-xs font-bold cursor-pointer">
+                <Plus className="w-4 h-4" /> {t("Nouvelle activité")}
               </button>
             )}
           </div>
         }
       />
 
-      {/* Friday Schedule Banner */}
-      <div className="surface-card rounded-2xl p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-extrabold uppercase tracking-wider text-[#172554] dark:text-cyan-300">
-            {t("Structure type — Rendez-vous du Vendredi (13h30 à 17h00)")}
-          </span>
-          <StatusBadge tone="violet">{t("Modulaire par club")}</StatusBadge>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {FRIDAY_SCHEDULE.map((s) => (
-            <div key={s.slot} className="rounded-xl bg-slate-50 dark:bg-slate-900/60 p-3 border border-slate-200/70 dark:border-slate-800">
-              <span className="text-[11px] font-mono-code font-bold text-[#6D28D9] dark:text-violet-400">{s.slot}</span>
-              <p className="text-xs font-bold text-slate-900 dark:text-white mt-0.5">{t(s.title)}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {activeTab === "calendar" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {events.map((evt) => {
-            const isReg = evt.registeredUserIds.includes(currentUser.id);
-            const isWait = evt.waitlistUserIds.includes(currentUser.id);
-            const full = evt.registeredUserIds.length >= evt.capacity;
-            const fillPct = Math.min(100, Math.round((evt.registeredUserIds.length / evt.capacity) * 100));
-
-            return (
-              <article key={evt.id} className="surface-card rounded-2xl p-5 flex flex-col justify-between gap-4">
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <StatusBadge tone="navy">{t(evt.clubName)}</StatusBadge>
-                      {evt.isFridayFlagship && <StatusBadge tone="violet">{t("Vendredi KEYCE")}</StatusBadge>}
-                      {full && <StatusBadge tone="amber">{t("Complet • Liste d'attente")}</StatusBadge>}
-                    </div>
-                    {isReg && <StatusBadge tone="emerald">{t("Inscrit")}</StatusBadge>}
-                    {isWait && <StatusBadge tone="amber">{t("Liste d'attente")}</StatusBadge>}
-                  </div>
-
-                  <div>
-                    <h3 className="text-lg font-extrabold text-slate-900 dark:text-white leading-snug">
-                      {t(evt.title)}
-                    </h3>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
-                      {t(evt.description)}
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-400">
-                    <div className="flex items-center gap-2">
-                      <Clock className="w-3.5 h-3.5 text-[#0891B2] shrink-0" />
-                      <span>{formatDateFr(evt.startsAt, true)}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <MapPin className="w-3.5 h-3.5 text-[#6D28D9] shrink-0" />
-                      <span>{t(evt.venue)}</span>
-                    </div>
-                    {evt.speaker && (
-                      <div className="flex items-center gap-2 sm:col-span-2">
-                        <UserCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>{t("Intervenant :")} <strong>{t(evt.speaker)}</strong></span>
+      {tab === "calendar" && (
+        <div className="space-y-4">
+          {events.length === 0 ? (
+            <EmptyStateCard
+              icon={<Calendar className="w-6 h-6" />}
+              title={t("Aucune activité programmée")}
+              description={t("Créez la journée découverte, un atelier drop-in ou un rendez-vous inter-écoles du vendredi.")}
+              action={canScan ? <button type="button" onClick={() => setShowCreateModal(true)} className="rounded-xl bg-[#0D9488] text-white px-4 py-2 text-xs font-bold cursor-pointer">{t("Planifier une activité")}</button> : undefined}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {events.map((evt) => {
+                const isReg = evt.registeredUserIds.includes(currentUser.id);
+                const isWait = evt.waitlistUserIds.includes(currentUser.id);
+                const isFull = evt.registeredUserIds.length >= evt.capacity;
+                return (
+                  <article key={evt.id} className="surface-card rounded-2xl p-5 flex flex-col justify-between gap-4">
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        <StatusBadge tone="navy">{evt.clubName}</StatusBadge>
+                        {evt.isDropIn && <StatusBadge tone="sky">{t("Drop-in")}</StatusBadge>}
+                        <StatusBadge tone={evt.isMandatory ? "amber" : "teal"}>
+                          {evt.isMandatory ? t("Présence requise") : t("Volontaire")}
+                        </StatusBadge>
+                        {evt.status === "cancelled" && <StatusBadge tone="rose">{t("Annulée")}</StatusBadge>}
+                        {evt.status === "submitted" && <StatusBadge tone="amber">{t("En attente validation")}</StatusBadge>}
+                        {evt.report && <StatusBadge tone="emerald">{t("Bilan déposé")}</StatusBadge>}
                       </div>
-                    )}
-                  </div>
-
-                  {/* Capacity Progress */}
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-[11px] font-semibold">
-                      <span className="text-slate-500">
-                        {t("Places : {n} / {cap}", { n: evt.registeredUserIds.length, cap: evt.capacity })}
-                        {evt.waitlistUserIds.length > 0 && ` ${t("(+{n} en attente)", { n: evt.waitlistUserIds.length })}`}
-                      </span>
-                      <span className="font-mono-code text-slate-700 dark:text-slate-300">{fillPct}%</span>
+                      <h3 className="text-base font-extrabold text-slate-900 dark:text-white">{evt.title}</h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{evt.description}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {formatDateFr(evt.startsAt, true)} • {evt.venue} • {evt.registeredUserIds.length}/{evt.capacity}
+                        {evt.waitlistUserIds.length > 0 ? ` (+${evt.waitlistUserIds.length} attente)` : ""}
+                      </p>
+                      {evt.attendanceRule && <p className="text-[11px] italic text-slate-400">{evt.attendanceRule}</p>}
                     </div>
-                    <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all ${full ? "bg-amber-500" : "bg-[#0891B2]"}`}
-                        style={{ width: `${fillPct}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                  {isReg || isWait ? (
-                    <>
-                      {isReg && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const tok = issueQrTokenForEvent(evt.id);
-                            if (tok) setGeneratedQr({ event: evt, token: tok });
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#172554] hover:bg-[#6D28D9] text-white px-3.5 py-2 text-xs font-bold cursor-pointer"
-                        >
-                          <QrCode className="w-3.5 h-3.5" />
-                          {t("Mon QR de présence (15 min)")}
+                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-2">
+                      {evt.status === "published" && !isReg && !isWait && (
+                        <button type="button" onClick={() => registerForEvent(evt.id)} className="rounded-xl bg-[#0D9488] text-white px-3 py-1.5 text-[11px] font-bold cursor-pointer">
+                          {isFull ? t("Liste d'attente") : t("S'inscrire")}
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => cancelEventRegistration(evt.id)}
-                        className="rounded-xl border border-slate-200 dark:border-slate-700 hover:border-rose-400 hover:text-rose-600 px-3.5 py-2 text-xs font-semibold cursor-pointer"
-                      >
-                        {t("Annuler")}
+                      {(isReg || isWait) && (
+                        <button type="button" onClick={() => cancelEventRegistration(evt.id)} className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-[11px] font-bold cursor-pointer">
+                          {isWait ? t("Quitter attente") : t("Se désinscrire")}
+                        </button>
+                      )}
+                      <button type="button" onClick={() => { const tk = issueQrTokenForEvent(evt.id); if (tk) setGeneratedQr({ event: evt, token: tk }); }} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-[11px] font-bold cursor-pointer">
+                        <QrCode className="w-3.5 h-3.5 text-[#0D9488]" /> {t("Mon QR")}
                       </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => registerForEvent(evt.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white cursor-pointer ${
-                        full ? "bg-amber-600 hover:bg-amber-700" : "bg-[#0891B2] hover:bg-cyan-700"
-                      }`}
-                    >
-                      <Calendar className="w-3.5 h-3.5" />
-                      {full ? t("Rejoindre la liste d'attente") : t("S'inscrire")}
-                    </button>
-                  )}
-
-                  {canScan && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedEventId(evt.id);
-                        setActiveTab("scanner");
-                      }}
-                      className="ml-auto text-xs font-bold text-[#6D28D9] dark:text-violet-400 hover:underline cursor-pointer"
-                    >
-                      {t("Pointer / Liste ({n})", { n: attendances.filter((a) => a.eventId === evt.id).length })}
-                    </button>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+                      <button type="button" onClick={() => downloadIcs(evt)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-[11px] font-bold cursor-pointer">
+                        <CalendarPlus className="w-3.5 h-3.5" /> .ics
+                      </button>
+                      {isGovernance(currentUser.role) && evt.status === "submitted" && (
+                        <button type="button" onClick={() => updateEvent(evt.id, { status: "published" })} className="rounded-xl bg-emerald-600 text-white px-3 py-1.5 text-[11px] font-bold cursor-pointer">{t("Publier")}</button>
+                      )}
+                      {canScan && (
+                        <>
+                          <button type="button" onClick={() => { setReportModal(evt); setReportForm({ attendedCount: String(evt.registeredUserIds.length), expenseFcfa: "0", incomeFcfa: "0", satisfactionScore: "4", incidents: "", feedbackSummary: "" }); }} className="inline-flex items-center gap-1 rounded-xl bg-[#0F2744] text-white px-3 py-1.5 text-[11px] font-bold cursor-pointer">
+                            <FileText className="w-3 h-3" /> {t("Bilan")}
+                          </button>
+                          {evt.status !== "cancelled" && (
+                            <button type="button" onClick={() => { const r = window.prompt(t("Motif d'annulation :")); if (r) cancelEventWithReason(evt.id, r); }} className="rounded-xl border border-amber-300 text-amber-700 px-2.5 py-1.5 text-[11px] font-bold cursor-pointer">{t("Annuler")}</button>
+                          )}
+                          {isGovernance(currentUser.role) && (
+                            <button type="button" onClick={() => { if (window.confirm(t("Supprimer cette activité ?"))) deleteEvent(evt.id); }} className="rounded-xl p-1.5 text-rose-500 hover:bg-rose-50 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
-      {activeTab === "scanner" && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Scanner Panel */}
-          <div className="lg:col-span-1 surface-card rounded-2xl p-6 space-y-4">
-            <div className="flex items-center gap-2 text-[#172554] dark:text-cyan-300">
-              <ScanLine className="w-5 h-5" />
-              <h2 className="text-base font-extrabold">{t("Poste de pointage QR")}</h2>
-            </div>
+      {tab === "qr" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-5 surface-card rounded-3xl p-6 space-y-4">
+            <h2 className="text-base font-extrabold flex items-center gap-2"><ScanLine className="w-4 h-4 text-[#0D9488]" /> {t("Contrôle QR & Fallback manuel")}</h2>
+            <select value={selectedEvent?.id ?? ""} onChange={(e) => setSelectedEventId(e.target.value)} className={inputClass}>
+              {events.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}
+            </select>
 
-            <label className="block space-y-1.5">
-              <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{t("Événement ciblé")}</span>
-              <select
-                value={selectedEvent?.id ?? ""}
-                onChange={(e) => setSelectedEventId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
-              >
-                {events.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {t(e.title)}
-                  </option>
+            {canScan && selectedEvent ? (
+              <div className="space-y-4">
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => openQrSession(selectedEvent.id, 15)} className="flex-1 rounded-xl bg-[#0F2744] hover:bg-[#0D9488] text-white py-2 text-xs font-bold cursor-pointer">
+                    {t("Ouvrir session QR (15 min)")}
+                  </button>
+                </div>
+                {qrSessions.filter((s) => s.eventId === selectedEvent.id && s.isActive).map((s) => (
+                  <div key={s.id} className="rounded-xl bg-teal-50 dark:bg-teal-950/30 p-3 flex items-center justify-between text-xs">
+                    <div>
+                      <p className="font-mono-code font-bold">{s.codePreview}</p>
+                      <p className="text-[10px] text-slate-500">{t("Expire :")} {formatDateFr(s.expiresAt, true)}</p>
+                    </div>
+                    <button type="button" onClick={() => closeQrSession(s.id)} className="rounded-lg bg-rose-600 text-white px-2.5 py-1 text-[10px] font-bold cursor-pointer">{t("Clôturer")}</button>
+                  </div>
                 ))}
-              </select>
-            </label>
 
-            {!canScan ? (
-              <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-4 text-xs text-amber-800 dark:text-amber-200">
-                {t("Seuls les présidents/trésoriers de clubs, la coordinatrice et le BDE sont habilités à scanner les présences. Changez de rôle dans le sélecteur en haut à droite pour tester le scan.")}
-              </div>
-            ) : (
-              <>
-                <div className="space-y-2">
-                  <label className="block space-y-1">
-                    <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                      {t("Jeton QR opaque (sans PII)")}
-                    </span>
-                    <input
-                      value={scanInput}
-                      onChange={(e) => setScanInput(e.target.value)}
-                      placeholder="KL-ATT-XXXX-XXXX-XXXX-XXXX"
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2.5 text-xs font-mono-code"
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                      {t("Motif de correction (optionnel — obligatoire en cas de doublon/expiration)")}
-                    </span>
-                    <input
-                      value={correctionReason}
-                      onChange={(e) => setCorrectionReason(e.target.value)}
-                      placeholder={t("Ex : Batterie téléphone déchargée, présence vérifiée")}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!selectedEvent) return;
-                      const res = scanQrToken(selectedEvent.id, scanInput, correctionReason);
-                      if (res.ok) setCorrectionReason("");
-                    }}
-                    className="w-full rounded-xl bg-[#0891B2] hover:bg-cyan-700 text-white py-2.5 text-xs font-bold cursor-pointer"
-                  >
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                  <input value={scanToken} onChange={(e) => setScanToken(e.target.value)} placeholder="IL-ATT-XXXX-XXXX-XXXX" className={inputClass} />
+                  <select value={scanStatus} onChange={(e) => setScanStatus(e.target.value as AttendanceStatus)} className={inputClass}>
+                    <option value="present">{t("Présent")}</option>
+                    <option value="late">{t("Retard")}</option>
+                    <option value="absent">{t("Absent")}</option>
+                    <option value="excused">{t("Justifié")}</option>
+                    <option value="contested">{t("Contesté")}</option>
+                  </select>
+                  <input value={correctionReason} onChange={(e) => setCorrectionReason(e.target.value)} placeholder={t("Motif obligatoire si correction / doublon")} className={inputClass} />
+                  <button type="button" onClick={() => { const res = scanQrToken(selectedEvent.id, scanToken, scanStatus, correctionReason); if (res.ok) { setScanToken(""); setCorrectionReason(""); } }} className="w-full rounded-xl bg-[#0D9488] text-white py-2 text-xs font-bold cursor-pointer">
                     {t("Valider le scan QR")}
                   </button>
                 </div>
 
-                {/* Helper: recent active tokens for easy testing */}
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase text-slate-500">
-                      {t("Jetons actifs émis pour cet événement")}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!selectedEvent) return;
-                        const tok = issueQrTokenForEvent(selectedEvent.id);
-                        if (tok) setScanInput(tok.token);
-                      }}
-                      className="text-[11px] font-bold text-[#6D28D9] hover:underline cursor-pointer"
-                    >
-                      {t("+ Émettre jeton test")}
-                    </button>
-                  </div>
-                  {qrTokens.filter((q) => q.eventId === selectedEvent?.id).slice(0, 3).map((q) => (
-                    <button
-                      key={q.token}
-                      type="button"
-                      onClick={() => setScanInput(q.token)}
-                      className="w-full flex items-center justify-between rounded-lg bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5 text-[11px] font-mono-code hover:bg-cyan-50 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <span className="truncate">{q.token}</span>
-                      <span className="text-[#0891B2] font-sans font-bold ml-2">{t("Charger")}</span>
-                    </button>
-                  ))}
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                  <p className="text-[11px] font-bold text-slate-500">{t("Fallback manuel (réseau coupé / urgence, sans sanction auto)")}</p>
+                  <input value={manualName} onChange={(e) => setManualName(e.target.value)} placeholder={t("Nom complet de l'étudiant")} className={inputClass} />
+                  <input value={manualReason} onChange={(e) => setManualReason(e.target.value)} placeholder={t("Motif audité obligatoire")} className={inputClass} />
+                  <button type="button" onClick={() => { if (manualName && manualReason) { recordManualAttendance(selectedEvent.id, "", manualName, scanStatus, manualReason); setManualName(""); setManualReason(""); } }} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 py-2 text-xs font-bold cursor-pointer">
+                    {t("Enregistrer manuellement")}
+                  </button>
                 </div>
-              </>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">{t("Générez votre QR personnel depuis l'onglet Calendrier pour valider votre présence.")}</p>
             )}
           </div>
 
-          {/* Attendance Table */}
-          <div className="lg:col-span-2 surface-card rounded-2xl p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Users className="w-4 h-4 text-[#6D28D9]" />
-                  {t("Feuille de présence ({n})", { n: eventAttendances.length })}
-                </h2>
-                <p className="text-xs text-slate-500">{selectedEvent ? t(selectedEvent.title) : null}</p>
-              </div>
-              {canScan && (
-                <button
-                  type="button"
-                  onClick={exportAttendanceCsv}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0891B2] px-3.5 py-2 text-xs font-bold cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  {t("Exporter CSV")}
-                </button>
-              )}
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px]">
-                    <th className="py-2.5 pr-4">{t("Participant")}</th>
-                    <th className="py-2.5 pr-4">{t("Pointé par")}</th>
-                    <th className="py-2.5 pr-4">{t("Horodatage")}</th>
-                    <th className="py-2.5">{t("Audit / Correction")}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {eventAttendances.map((a) => (
-                    <tr key={a.id}>
-                      <td className="py-3 pr-4 font-bold text-slate-900 dark:text-white">{a.studentName}</td>
-                      <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">{a.scannedByName}</td>
-                      <td className="py-3 pr-4 font-mono-code text-slate-500">{formatDateFr(a.scannedAt, true)}</td>
-                      <td className="py-3">
-                        {a.correctionReason ? (
-                          <StatusBadge tone="amber">{t("Corrigé :")} {t(a.correctionReason)}</StatusBadge>
-                        ) : (
-                          <StatusBadge tone="emerald">
-                            <CheckCircle2 className="w-3 h-3" /> {t("QR vérifié")}
-                          </StatusBadge>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                  {eventAttendances.length === 0 && (
-                    <tr>
-                      <td colSpan={4} className="py-8 text-center text-slate-500">
-                        {t("Aucune présence enregistrée pour cet événement. Émettez un jeton QR test et validez-le !")}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Opaque QR Token Modal */}
-      {generatedQr && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="fixed inset-0 bg-slate-950/65 backdrop-blur-xs" onClick={() => setGeneratedQr(null)} />
-          <div className="relative z-10 w-full max-w-md rounded-3xl surface-card p-6 text-center space-y-4 shadow-2xl">
+          <div className="lg:col-span-7 surface-card rounded-3xl p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <StatusBadge tone="emerald">
-                <ShieldCheck className="w-3.5 h-3.5" /> {t("Zéro donnée personnelle (PII)")}
-              </StatusBadge>
-              <button
-                type="button"
-                onClick={() => setGeneratedQr(null)}
-                aria-label={t("Fermer")}
-                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
+              <h2 className="text-base font-extrabold">{t("Feuille de présence ({n})", { n: eventAttendances.length })}</h2>
+              <button type="button" onClick={exportAttendanceCsv} className="inline-flex items-center gap-1 rounded-xl bg-[#0F2744] text-white px-3 py-1.5 text-xs font-bold cursor-pointer">
+                <Download className="w-3.5 h-3.5" /> CSV
               </button>
             </div>
-            <div>
-              <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                {t("Pass QR Temporaire (15 min)")}
-              </h3>
-              <p className="text-xs text-slate-500 mt-1">{t(generatedQr.event.title)}</p>
-            </div>
-            <div className="flex justify-center py-2">
-              <SvgQrCode value={generatedQr.token.token} size={196} />
-            </div>
-            <div className="rounded-xl bg-slate-50 dark:bg-slate-900 p-3 flex items-center justify-between gap-2">
-              <code className="text-xs font-mono-code font-bold text-[#172554] dark:text-cyan-300 truncate">
-                {generatedQr.token.token}
-              </code>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(generatedQr.token.token);
-                  setScanInput(generatedQr.token.token);
-                  setSelectedEventId(generatedQr.event.id);
-                  pushToast({ tone: "info", title: t("Jeton copié & prêt pour le scanner") });
-                }}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#0891B2] text-white px-2.5 py-1.5 text-[11px] font-bold cursor-pointer shrink-0"
-              >
-                <Copy className="w-3 h-3" /> {t("Copier")}
-              </button>
-            </div>
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              {t("Ce QR code ne contient ni votre nom, ni votre matricule, ni votre téléphone. Expire le {date}.", { date: formatDateFr(generatedQr.token.expiresAt, true) })}
-            </p>
+            {eventAttendances.length === 0 ? (
+              <p className="text-xs text-slate-500 py-8 text-center">{t("Aucun pointage enregistré pour cette activité.")}</p>
+            ) : (
+              <div className="space-y-2 max-h-96 overflow-y-auto">
+                {eventAttendances.map((a) => {
+                  const am = attendanceStatusMeta(a.status);
+                  return (
+                    <div key={a.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex items-center justify-between gap-2 text-xs">
+                      <div>
+                        <p className="font-bold">{a.studentName} {a.studentSchool ? `• ${a.studentSchool}` : ""}</p>
+                        <p className="text-[11px] text-slate-500">{a.method === "manual_fallback" ? t("Saisie manuelle") : t("Scan QR")} • {formatDateFr(a.scannedAt, true)} {a.correctionReason ? `— ${a.correctionReason}` : ""}</p>
+                      </div>
+                      <StatusBadge tone={am.tone}>{am.label}</StatusBadge>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* Create Event Modal */}
+      {tab === "justifications" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const evt = events.find((x) => x.id === justForm.eventId);
+              const res = await submitJustification({
+                eventId: justForm.eventId || "general",
+                eventTitle: evt?.title || "Activité IUGEE",
+                clubId: evt?.clubId || "",
+                category: justForm.category,
+                privateNote: justForm.privateNote,
+                attachmentName: justForm.attachmentName,
+              });
+              if (res.ok) setJustForm({ ...justForm, privateNote: "", attachmentName: "" });
+            }}
+            className="lg:col-span-5 surface-card rounded-3xl p-6 space-y-4 h-fit"
+          >
+            <div className="flex items-start gap-2 text-xs text-slate-500 bg-slate-50 dark:bg-slate-900 rounded-xl p-3">
+              <Lock className="w-4 h-4 text-[#0D9488] shrink-0 mt-0.5" />
+              <p>{t("Confidentialité stricte : les responsables de club voient uniquement le statut (justifié / en examen), jamais vos détails médicaux ou familiaux.")}</p>
+            </div>
+            <h2 className="text-base font-extrabold">{t("Déposer un justificatif d'absence")}</h2>
+            <select value={justForm.eventId} onChange={(e) => setJustForm({ ...justForm, eventId: e.target.value })} className={inputClass}>
+              <option value="general">{t("Séance / activité générale")}</option>
+              {events.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}
+            </select>
+            <select value={justForm.category} onChange={(e) => setJustForm({ ...justForm, category: e.target.value as AbsenceJustification["category"] })} className={inputClass}>
+              <option value="academic">{t("Motif académique / examen")}</option>
+              <option value="medical">{t("Motif médical (confidentiel)")}</option>
+              <option value="family">{t("Motif familial (confidentiel)")}</option>
+              <option value="transport">{t("Transport / imprévu")}</option>
+              <option value="other">{t("Autre")}</option>
+            </select>
+            <textarea required rows={3} value={justForm.privateNote} onChange={(e) => setJustForm({ ...justForm, privateNote: e.target.value })} placeholder={t("Expliquez votre situation...")} className={inputClass} />
+            <input value={justForm.attachmentName} onChange={(e) => setJustForm({ ...justForm, attachmentName: e.target.value })} placeholder={t("Référence / nom de pièce justificative (optionnel)")} className={inputClass} />
+            <button type="submit" className="w-full rounded-xl bg-[#0D9488] text-white py-2.5 text-xs font-bold cursor-pointer">{t("Transmettre en confidentialité")}</button>
+          </form>
+
+          <div className="lg:col-span-7 space-y-3">
+            {justifications.length === 0 ? (
+              <EmptyStateCard icon={<CheckCircle2 className="w-6 h-6" />} title={t("Aucun justificatif")} description={t("Les justificatifs déposés et leur suivi de décision humaine apparaîtront ici.")} />
+            ) : (
+              justifications.map((j) => {
+                const jm = justificationStatusMeta(j.reviewStatus);
+                return (
+                  <div key={j.id} className="surface-card rounded-2xl p-5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold">{j.studentName} — {j.eventTitle}</p>
+                        <p className="text-[11px] text-slate-400">{j.category} • {formatDateFr(j.submittedAt, true)}</p>
+                      </div>
+                      <StatusBadge tone={jm.tone}>{jm.label}</StatusBadge>
+                    </div>
+                    {j.privateNote ? (
+                      <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-900 rounded-xl p-3">{j.privateNote}</p>
+                    ) : (
+                      <p className="text-[11px] italic text-slate-400">{t("Contenu confidentiel masqué pour votre rôle.")}</p>
+                    )}
+                    {j.decisionReason && <p className="text-xs font-medium text-teal-700 dark:text-teal-300">{t("Motif :")} {j.decisionReason}</p>}
+                    <div className="flex flex-wrap gap-2">
+                      {canReviewJust && (
+                        <>
+                          <button type="button" onClick={() => reviewJustification(j.id, "excused", "Justificatif validé après examen humain.")} className="rounded-lg bg-emerald-600 text-white px-3 py-1 text-[11px] font-bold cursor-pointer">{t("Accepter")}</button>
+                          <button type="button" onClick={() => { const r = window.prompt(t("Motif du refus :")) || "Pièce insuffisante"; reviewJustification(j.id, "unjustified", r); }} className="rounded-lg bg-rose-600 text-white px-3 py-1 text-[11px] font-bold cursor-pointer">{t("Non justifié")}</button>
+                        </>
+                      )}
+                      {j.studentId === currentUser.id && j.reviewStatus === "unjustified" && (
+                        <button type="button" onClick={() => { const note = window.prompt(t("Motif du recours / contestation :")); if (note) appealJustification(j.id, note); }} className="rounded-lg border border-teal-500 text-teal-700 px-3 py-1 text-[11px] font-bold cursor-pointer">{t("Déposer un recours")}</button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === "tasks" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="surface-card rounded-3xl p-6 space-y-4">
+            <h2 className="text-base font-extrabold flex items-center gap-2"><ClipboardList className="w-4 h-4 text-[#0D9488]" /> {t("Tâches d'organisation ({n})", { n: tasks.length })}</h2>
+            {canManageOps && (
+              <form onSubmit={(e) => { e.preventDefault(); const c = clubs.find((x) => x.id === taskForm.clubId); addTask({ title: taskForm.title, clubId: taskForm.clubId || null, clubName: c?.name || "Inter-écoles", assigneeName: taskForm.assigneeName || "Équipe", dueDate: taskForm.dueDate, priority: taskForm.priority, status: "todo" }); setTaskForm({ ...taskForm, title: "", assigneeName: "" }); }} className="space-y-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                <input required placeholder={t("Nouvelle tâche...")} value={taskForm.title} onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })} className={inputClass} />
+                <div className="grid grid-cols-3 gap-2">
+                  <input placeholder={t("Responsable")} value={taskForm.assigneeName} onChange={(e) => setTaskForm({ ...taskForm, assigneeName: e.target.value })} className={inputClass} />
+                  <input type="date" value={taskForm.dueDate} onChange={(e) => setTaskForm({ ...taskForm, dueDate: e.target.value })} className={inputClass} />
+                  <button type="submit" className="rounded-xl bg-[#0D9488] text-white text-xs font-bold cursor-pointer">{t("Ajouter")}</button>
+                </div>
+              </form>
+            )}
+            <div className="space-y-2">
+              {tasks.map((tk) => (
+                <div key={tk.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <p className={`font-bold ${tk.status === "done" ? "line-through text-slate-400" : ""}`}>{tk.title}</p>
+                    <p className="text-[11px] text-slate-500">{tk.clubName} • {tk.assigneeName} • {tk.dueDate}</p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <select value={tk.status} onChange={(e) => updateTask(tk.id, { status: e.target.value as typeof tk.status })} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent px-1.5 py-1 text-[10px]">
+                      <option value="todo">{t("À faire")}</option>
+                      <option value="in_progress">{t("En cours")}</option>
+                      <option value="done">{t("Terminé")}</option>
+                    </select>
+                    {canManageOps && <button type="button" onClick={() => deleteTask(tk.id)} className="p-1 text-rose-500 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="surface-card rounded-3xl p-6 space-y-4">
+            <h2 className="text-base font-extrabold flex items-center gap-2"><Megaphone className="w-4 h-4 text-[#D97706]" /> {t("Annonces ciblées ({n})", { n: announcements.length })}</h2>
+            {canManageOps && (
+              <form onSubmit={(e) => { e.preventDefault(); addAnnouncement(annForm); setAnnForm({ ...annForm, title: "", body: "" }); }} className="space-y-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                <input required placeholder={t("Titre de l'annonce...")} value={annForm.title} onChange={(e) => setAnnForm({ ...annForm, title: e.target.value })} className={inputClass} />
+                <textarea required rows={2} placeholder={t("Message (sans donnée sensible)...")} value={annForm.body} onChange={(e) => setAnnForm({ ...annForm, body: e.target.value })} className={inputClass} />
+                <div className="flex gap-2">
+                  <input value={annForm.targetLabel} onChange={(e) => setAnnForm({ ...annForm, targetLabel: e.target.value })} className={inputClass} />
+                  <button type="submit" className="shrink-0 rounded-xl bg-[#0F2744] text-white px-4 py-2 text-xs font-bold cursor-pointer">{t("Publier")}</button>
+                </div>
+              </form>
+            )}
+            <div className="space-y-2">
+              {announcements.map((a) => (
+                <div key={a.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-1 text-xs">
+                  <div className="flex justify-between gap-2">
+                    <p className="font-bold">{a.title}</p>
+                    {canManageOps && <button type="button" onClick={() => deleteAnnouncement(a.id)} className="text-rose-500 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>}
+                  </div>
+                  <p className="text-slate-600 dark:text-slate-300">{a.body}</p>
+                  <p className="text-[10px] text-slate-400">{a.targetLabel} • {a.authorName}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CREATE EVENT MODAL */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="fixed inset-0 bg-slate-950/65 backdrop-blur-xs" onClick={() => setShowCreateModal(false)} />
-          <form
-            onSubmit={handleCreateEvent}
-            className="relative z-10 w-full max-w-lg rounded-3xl surface-card p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">{t("Publier un événement")}</h3>
-              <button type="button" onClick={() => setShowCreateModal(false)} className="p-1.5 cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
+          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs" onClick={() => setShowCreateModal(false)} />
+          <form onSubmit={(e) => { e.preventDefault(); createEvent({ ...evtForm, clubId: evtForm.clubId || null, capacity: Number(evtForm.capacity) || 30, costFcfa: Number(evtForm.costFcfa) || 0 }); setShowCreateModal(false); setEvtForm({ ...evtForm, title: "", description: "" }); }} className="relative z-10 w-full max-w-lg rounded-3xl surface-card p-6 space-y-3 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="text-base font-extrabold">{t("Planifier une activité")}</h3>
+              <button type="button" onClick={() => setShowCreateModal(false)} className="cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="block space-y-1">
-                <span className="text-xs font-bold">{t("Organisateur")}</span>
-                <select
-                  value={newEvt.clubId}
-                  onChange={(e) => setNewEvt({ ...newEvt, clubId: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs"
-                >
-                  <option value="">{t("BDE KEYCE (Campus entier)")}</option>
-                  {clubs.filter((c) => c.status === "active").map((c) => (
-                    <option key={c.id} value={c.id}>{t(c.name)}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="block space-y-1">
-                <span className="text-xs font-bold">{t("Capacité maximale")}</span>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={newEvt.capacity}
-                  onChange={(e) => setNewEvt({ ...newEvt, capacity: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs font-mono-code"
-                />
-              </label>
+            <input required placeholder={t("Titre de l'activité")} value={evtForm.title} onChange={(e) => setEvtForm({ ...evtForm, title: e.target.value })} className={inputClass} />
+            <select value={evtForm.clubId} onChange={(e) => setEvtForm({ ...evtForm, clubId: e.target.value })} className={inputClass}>
+              <option value="">{t("Coordination Inter-Écoles IUGEE")}</option>
+              {clubs.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <textarea rows={2} required placeholder={t("Description et objectif")} value={evtForm.description} onChange={(e) => setEvtForm({ ...evtForm, description: e.target.value })} className={inputClass} />
+            <div className="grid grid-cols-2 gap-2">
+              <input type="datetime-local" value={evtForm.startsAt} onChange={(e) => setEvtForm({ ...evtForm, startsAt: e.target.value })} className={inputClass} />
+              <input type="datetime-local" value={evtForm.endsAt} onChange={(e) => setEvtForm({ ...evtForm, endsAt: e.target.value })} className={inputClass} />
             </div>
-            <label className="block space-y-1">
-              <span className="text-xs font-bold">{t("Titre *")}</span>
-              <input
-                required
-                value={newEvt.title}
-                onChange={(e) => setNewEvt({ ...newEvt, title: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs"
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-xs font-bold">{t("Description *")}</span>
-              <textarea
-                required
-                rows={2}
-                value={newEvt.description}
-                onChange={(e) => setNewEvt({ ...newEvt, description: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs"
-              />
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="block space-y-1">
-                <span className="text-xs font-bold">{t("Lieu *")}</span>
-                <input
-                  required
-                  value={newEvt.venue}
-                  onChange={(e) => setNewEvt({ ...newEvt, venue: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs"
-                />
-              </label>
-              <label className="block space-y-1">
-                <span className="text-xs font-bold">{t("Intervenant")}</span>
-                <input
-                  value={newEvt.speaker}
-                  onChange={(e) => setNewEvt({ ...newEvt, speaker: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs"
-                />
-              </label>
+            <div className="grid grid-cols-2 gap-2">
+              <input required placeholder={t("Lieu / Salle")} value={evtForm.venue} onChange={(e) => setEvtForm({ ...evtForm, venue: e.target.value })} className={inputClass} />
+              <input type="number" min={1} placeholder={t("Capacité")} value={evtForm.capacity} onChange={(e) => setEvtForm({ ...evtForm, capacity: e.target.value })} className={inputClass} />
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowCreateModal(false)} className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-bold cursor-pointer">
-                {t("Annuler")}
-              </button>
-              <button type="submit" className="rounded-xl bg-[#6D28D9] text-white px-4 py-2 text-xs font-bold cursor-pointer">
-                {t("Publier")}
-              </button>
+            <div className="flex flex-wrap gap-4 text-xs">
+              <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={evtForm.isDropIn} onChange={(e) => setEvtForm({ ...evtForm, isDropIn: e.target.checked })} className="accent-[#0D9488]" />{t("Format drop-in libre")}</label>
+              <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={evtForm.isMandatory} onChange={(e) => setEvtForm({ ...evtForm, isMandatory: e.target.checked })} className="accent-amber-600" />{t("Présence requise")}</label>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowCreateModal(false)} className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-bold cursor-pointer">{t("Annuler")}</button>
+              <button type="submit" className="rounded-xl bg-[#0D9488] text-white px-5 py-2 text-xs font-bold cursor-pointer">{t("Enregistrer")}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* GENERATED QR MODAL */}
+      {generatedQr && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs" onClick={() => setGeneratedQr(null)} />
+          <div className="relative z-10 w-full max-w-sm rounded-3xl surface-card p-6 text-center space-y-4 shadow-2xl">
+            <h3 className="text-base font-extrabold">{generatedQr.event.title}</h3>
+            <div className="flex justify-center"><SvgQrCode value={generatedQr.token.token} size={184} /></div>
+            <code className="block font-mono-code text-xs font-bold text-[#0F2744] dark:text-teal-300">{generatedQr.token.token}</code>
+            <p className="text-[11px] text-slate-500">{t("Jeton opaque valide 15 min — zéro donnée personnelle.")}</p>
+            <div className="flex justify-center gap-2">
+              <button type="button" onClick={() => { navigator.clipboard?.writeText(generatedQr.token.token); pushToast({ tone: "success", title: t("Jeton copié") }); }} className="inline-flex items-center gap-1 rounded-xl bg-[#0D9488] text-white px-4 py-2 text-xs font-bold cursor-pointer"><Copy className="w-3.5 h-3.5" />{t("Copier")}</button>
+              <button type="button" onClick={() => setGeneratedQr(null)} className="rounded-xl bg-[#0F2744] text-white px-4 py-2 text-xs font-bold cursor-pointer">{t("Fermer")}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* POST-ACTIVITY REPORT MODAL */}
+      {reportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs" onClick={() => setReportModal(null)} />
+          <form onSubmit={(e) => { e.preventDefault(); submitActivityReport(reportModal.id, { registeredCount: reportModal.registeredUserIds.length, attendedCount: Number(reportForm.attendedCount) || 0, expenseFcfa: Number(reportForm.expenseFcfa) || 0, incomeFcfa: Number(reportForm.incomeFcfa) || 0, satisfactionScore: Number(reportForm.satisfactionScore) || 4, incidents: reportForm.incidents, feedbackSummary: reportForm.feedbackSummary }); setReportModal(null); }} className="relative z-10 w-full max-w-md rounded-3xl surface-card p-6 space-y-3 shadow-2xl">
+            <h3 className="text-base font-extrabold">{t("Fiche bilan")} — {reportModal.title}</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block space-y-1"><span className="text-[11px] font-bold">{t("Présents")}</span><input type="number" value={reportForm.attendedCount} onChange={(e) => setReportForm({ ...reportForm, attendedCount: e.target.value })} className={inputClass} /></label>
+              <label className="block space-y-1"><span className="text-[11px] font-bold">{t("Satisfaction /5")}</span><input type="number" min={1} max={5} value={reportForm.satisfactionScore} onChange={(e) => setReportForm({ ...reportForm, satisfactionScore: e.target.value })} className={inputClass} /></label>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block space-y-1"><span className="text-[11px] font-bold">{t("Dépenses FCFA")}</span><input type="number" value={reportForm.expenseFcfa} onChange={(e) => setReportForm({ ...reportForm, expenseFcfa: e.target.value })} className={inputClass} /></label>
+              <label className="block space-y-1"><span className="text-[11px] font-bold">{t("Recettes FCFA")}</span><input type="number" value={reportForm.incomeFcfa} onChange={(e) => setReportForm({ ...reportForm, incomeFcfa: e.target.value })} className={inputClass} /></label>
+            </div>
+            <textarea rows={2} placeholder={t("Retours à chaud & apprentissages")} value={reportForm.feedbackSummary} onChange={(e) => setReportForm({ ...reportForm, feedbackSummary: e.target.value })} className={inputClass} />
+            <input placeholder={t("Incidents éventuels")} value={reportForm.incidents} onChange={(e) => setReportForm({ ...reportForm, incidents: e.target.value })} className={inputClass} />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setReportModal(null)} className="rounded-xl border px-3 py-1.5 text-xs font-bold cursor-pointer">{t("Annuler")}</button>
+              <button type="submit" className="rounded-xl bg-[#0D9488] text-white px-4 py-1.5 text-xs font-bold cursor-pointer">{t("Enregistrer bilan")}</button>
             </div>
           </form>
         </div>
